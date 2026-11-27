@@ -122,7 +122,7 @@ The Virtual Device is a customizable mixer of buttons and sliders in Macro Deck 
 
 You can also export the device to Cubase / Nuendo as a MIDI Remote script, preserving its layout and MIDI assignments. This allows you to map controls using Cubase's Mapping Assistant.
 
-[More details and configuration](https://github.com/Sarti2004/MIDI-Router/wiki/Virtual-Device)
+[More details and configuration](virtual_midi_device.md)
 
 ## Subscription API for other plugins
 
