@@ -38,7 +38,7 @@ internal sealed class PluginIntegration :
 	private static readonly TimeSpan VariableFallbackRefresh = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan StateDebounce = TimeSpan.FromMilliseconds(30);
 
-	// Renaming the device while it is on moves its ports to the new name once typing pauses.
+	//Renaming the device delay to move its ports to the new name.
 	private static readonly TimeSpan RenameDelay = TimeSpan.FromSeconds(1.5);
 
 	private static readonly (string Name, string Id, VariableType Type, Func<MidiRouter, object?> Read)[] VariableSpecs =
