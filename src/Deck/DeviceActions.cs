@@ -26,6 +26,9 @@ internal sealed class DeviceActions
 
 	public const string SliderPrefix = "slider-";
 
+	public const string TrackTitleVariableId = "track-title";
+	public const string PluginTitleVariableId = "plugin-title";
+
 	public const int Center = 64;
 	private const int Detent = 2;
 	private const long TouchHoldMs = 400;
@@ -36,6 +39,7 @@ internal sealed class DeviceActions
 	private readonly ConcurrentDictionary<string, long> _touched = new(StringComparer.Ordinal);
 	private readonly ConcurrentDictionary<string, bool> _leds = new(StringComparer.Ordinal);
 	private readonly ConcurrentDictionary<string, bool> _held = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<string, string> _titles = new(StringComparer.Ordinal);
 
 	public DeviceActions(IEnumerable<IActionDefinition> actions, DeviceStore store, DevicePort port)
 	{
@@ -44,12 +48,15 @@ internal sealed class DeviceActions
 		All = [.. actions.Where(action => action.Id is SendNote or SendControlChange or SendProgramChange)];
 		ById = All.ToDictionary(action => action.Id, StringComparer.Ordinal);
 		_port.Received += OnReceived;
+		_port.SysExReceived += OnSysExReceived;
 		_port.StateChanged += OnPowerChanged;
 	}
 
 	public event Action<string, int>? SliderMoved;
 
 	public event Action<string, bool>? LedChanged;
+
+	public event Action<string>? TitleChanged;
 
 	public bool IsOn => _port.State == DevicePortState.On;
 
@@ -173,10 +180,23 @@ internal sealed class DeviceActions
 
 	public static string SliderVariableId(DeviceElement element) => SliderPrefix + element.Id;
 
-	public static bool OwnsVariable(string localId) => localId.StartsWith(SliderPrefix, StringComparison.Ordinal);
+	public static bool OwnsVariable(string localId) =>
+		IsTitle(localId) || localId.StartsWith(SliderPrefix, StringComparison.Ordinal);
+
+	private static bool IsTitle(string localId) => localId is TrackTitleVariableId or PluginTitleVariableId;
 
 	public static IReadOnlyList<VariableDefinition> Variables(VirtualDevice device) =>
 	[
+		VariableDefinition.Eager("midi_router_track_name", VariableType.Text) with
+		{
+			Id = TrackTitleVariableId,
+			DisplayName = Strings.Device.TrackTitle(device.Name),
+		},
+		VariableDefinition.Eager("midi_router_plugin_name", VariableType.Text) with
+		{
+			Id = PluginTitleVariableId,
+			DisplayName = Strings.Device.PluginTitle(device.Name),
+		},
 		.. device.Elements.Where(element => element.IsSlider).Select(element =>
 			VariableDefinition.Eager(VariableNames.Sanitize("midi_router_" + element.Id.Replace('-', '_')), VariableType.Numeric) with
 			{
@@ -187,12 +207,19 @@ internal sealed class DeviceActions
 	];
 
 	public VariableReading Read(VirtualDevice device, string localId) =>
-		device.Elements.FirstOrDefault(element => element.IsSlider && SliderVariableId(element) == localId) is { } slider
-			? VariableReading.Of(SliderValue(slider), 0, 127, 1)
-			: VariableReading.Unavailable;
+		IsTitle(localId)
+			? _titles.TryGetValue(localId, out var title) ? VariableReading.Of(title) : VariableReading.Unavailable
+			: device.Elements.FirstOrDefault(element => element.IsSlider && SliderVariableId(element) == localId) is { } slider
+				? VariableReading.Of(SliderValue(slider), 0, 127, 1)
+				: VariableReading.Unavailable;
 
 	public async ValueTask<VariableWriteResult> WriteAsync(VirtualDevice device, string localId, object? value, CancellationToken cancellationToken)
 	{
+		if (IsTitle(localId))
+		{
+			return VariableWriteResult.NotWritable();
+		}
+
 		if (device.Elements.FirstOrDefault(element => element.IsSlider && SliderVariableId(element) == localId) is not { } slider)
 		{
 			return VariableWriteResult.NotFound();
@@ -239,6 +266,32 @@ internal sealed class DeviceActions
 		}
 	}
 
+	private void OnSysExReceived(byte[] body)
+	{
+		if (CubaseScript.TryReadTitle(body, out var kind, out var title))
+		{
+			SetTitle(kind == TitleKind.Track ? TrackTitleVariableId : PluginTitleVariableId, title);
+		}
+	}
+
+	private void SetTitle(string variableId, string? title)
+	{
+		var changed = title is null
+			? _titles.TryRemove(variableId, out _)
+			: !_titles.TryGetValue(variableId, out var previous) || previous != title;
+		if (!changed)
+		{
+			return;
+		}
+
+		if (title is not null)
+		{
+			_titles[variableId] = title;
+		}
+
+		TitleChanged?.Invoke(variableId);
+	}
+
 	private void Follow(DeviceElement slider, int value)
 	{
 		var variableId = SliderVariableId(slider);
@@ -271,6 +324,8 @@ internal sealed class DeviceActions
 		}
 
 		_held.Clear();
+		SetTitle(TrackTitleVariableId, null);
+		SetTitle(PluginTitleVariableId, null);
 		foreach (var (elementId, lit) in _leds)
 		{
 			if (lit)

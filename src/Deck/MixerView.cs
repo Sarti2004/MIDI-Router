@@ -606,7 +606,7 @@ internal static class MixerView
 				Gap = B(s, 0.008),
 				Padding = B(s, 0.012),
 				Background = Channel,
-				Children = vertical ? [readout, fader, label] : [fader],
+				Children = vertical ? [readout, fader, label] : [label, fader, readout],
 			};
 		}
 

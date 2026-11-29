@@ -24,6 +24,7 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 
 	private readonly nint _id;
 	private readonly Action<ShortMessage> _received;
+	private readonly Action<byte[]>? _sysExReceived;
 	private readonly Lock _parse = new();
 	private uint _client;
 	private uint _source;
@@ -36,16 +37,21 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 	private bool _hasFirst;
 	private bool _inSysEx;
 
-	private CoreMidiPorts(Action<ShortMessage> received)
+	// The SysEx being read, between F0 and F7; one too long to be the device's is dropped.
+	private const int SysExMaxLength = 1024;
+	private readonly List<byte> _sysEx = [];
+
+	private CoreMidiPorts(Action<ShortMessage> received, Action<byte[]>? sysExReceived)
 	{
 		_id = (nint)Interlocked.Increment(ref _nextId);
 		_received = received;
+		_sysExReceived = sysExReceived;
 	}
 
 	/// <exception cref="InvalidOperationException">CoreMIDI refused to create a port.</exception>
-	public static CoreMidiPorts Create(string name, Action<ShortMessage> received)
+	public static CoreMidiPorts Create(string name, Action<ShortMessage> received, Action<byte[]>? sysExReceived = null)
 	{
-		var ports = new CoreMidiPorts(received);
+		var ports = new CoreMidiPorts(received, sysExReceived);
 		Open[ports._id] = ports;
 		try
 		{
@@ -168,21 +174,38 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 			case >= 0xF8:
 				return;
 
-			// SysEx and system common messages are not for the device; F7 ends a SysEx.
+			// F7 ends a SysEx; system common messages are not for the device.
 			case >= 0xF0:
+				if (value == 0xF7 && _inSysEx && _sysEx.Count <= SysExMaxLength)
+				{
+					_sysExReceived?.Invoke([.. _sysEx]);
+				}
+
 				_inSysEx = value == 0xF0;
+				_sysEx.Clear();
 				_status = 0;
 				_hasFirst = false;
 				return;
 
 			case >= 0x80:
 				_inSysEx = false;
+				_sysEx.Clear();
 				_status = value;
 				_hasFirst = false;
 				return;
 		}
 
-		if (_inSysEx || _status == 0)
+		if (_inSysEx)
+		{
+			if (_sysEx.Count <= SysExMaxLength)
+			{
+				_sysEx.Add(value);
+			}
+
+			return;
+		}
+
+		if (_status == 0)
 		{
 			return;
 		}

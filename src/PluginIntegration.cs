@@ -33,11 +33,12 @@ internal sealed class PluginIntegration :
 	IDisposable
 {
 	private const string EnabledStorageKey = "routing-enabled";
+	private const string PowerStorageKey = "virtual-device-power";
 
 	private static readonly TimeSpan VariableFallbackRefresh = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan StateDebounce = TimeSpan.FromMilliseconds(30);
 
-	// Renaming the device delay to move its ports to the new name.
+	// Renaming the device while it is on moves its ports to the new name once typing pauses.
 	private static readonly TimeSpan RenameDelay = TimeSpan.FromSeconds(1.5);
 
 	private static readonly (string Name, string Id, VariableType Type, Func<MidiRouter, object?> Read)[] VariableSpecs =
@@ -105,6 +106,7 @@ internal sealed class PluginIntegration :
 		_router.Learned += OnStateChanged;
 		_device.Changed += OnDeviceChanged;
 		_deviceActions.SliderMoved += OnSliderMoved;
+		_deviceActions.TitleChanged += RefreshDeviceVariable;
 	}
 
 	public IReadOnlyList<IActionDefinition> Actions { get; }
@@ -139,6 +141,7 @@ internal sealed class PluginIntegration :
 		context.Events.BindingsChanged += ApplyBindings;
 
 		var enabled = await context.Storage.ReadAsync(EnabledStorageKey).ConfigureAwait(false);
+		//var power = await context.Storage.ReadAsync(PowerStorageKey).ConfigureAwait(false);
 		await _device.LoadAsync(context.Storage).ConfigureAwait(false);
 		_mixerArt ??= await RegisterMixerArtAsync(context).ConfigureAwait(false);
 		var config = await ReadConfigAsync(context).ConfigureAwait(false);
@@ -152,6 +155,11 @@ internal sealed class PluginIntegration :
 
 		ApplyBindings();
 		_router.Sink = _sink;
+
+		/* if (bool.TryParse(power.Content, out var on) && on)
+		{
+			_ = SetPowerAsync(true);
+		} */
 
 		try
 		{
@@ -193,6 +201,7 @@ internal sealed class PluginIntegration :
 		_router.Learned -= OnStateChanged;
 		_device.Changed -= OnDeviceChanged;
 		_deviceActions.SliderMoved -= OnSliderMoved;
+		_deviceActions.TitleChanged -= RefreshDeviceVariable;
 		_rename?.Cancel();
 		_port.Dispose();
 		_pluginApi.Dispose();
@@ -408,6 +417,18 @@ internal sealed class PluginIntegration :
 		{
 			await _port.SwitchOffAsync().ConfigureAwait(false);
 		}
+/* 
+		if (_context is { } context)
+		{
+			try
+			{
+				await context.Storage.WriteAsync(PowerStorageKey, (_port.State != DevicePortState.Off).ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+			}
+			catch (Exception ex)
+			{
+				_logger.Warning(ex, "The virtual device's power state could not be saved.");
+			}
+		} */
 	}
 
 	// Toasts are best effort.
@@ -519,7 +540,10 @@ internal sealed class PluginIntegration :
 		}
 	}
 
-	private void OnSliderMoved(string variableId, int value)
+	private void OnSliderMoved(string variableId, int value) => RefreshDeviceVariable(variableId);
+
+	// A device variable changed: have the host read it again, once per burst of changes.
+	private void RefreshDeviceVariable(string variableId)
 	{
 		lock (_sliderRefreshLock)
 		{

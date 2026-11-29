@@ -523,6 +523,12 @@
   <data name="Device.NameTaken" xml:space="preserve">
     <value>{name} is the name of the router's own port. Give the Virtual Device another name on its page.</value>
   </data>
+  <data name="Device.TrackTitle" xml:space="preserve">
+    <value>{name}: Cubase selected track</value>
+  </data>
+  <data name="Device.PluginTitle" xml:space="preserve">
+    <value>{name}: Cubase focused plugin</value>
+  </data>
   <data name="Editor.Centered.Label" xml:space="preserve">
     <value>Centered (pan)</value>
   </data>

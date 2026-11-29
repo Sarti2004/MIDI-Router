@@ -52,6 +52,8 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 	public event Action<DeviceMessage>? Received;
 
+	public event Action<byte[]>? SysExReceived;
+
 	public event Action<bool>? Activity;
 
 	public DevicePortState State => _state;
@@ -85,11 +87,11 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 			{
 				if (OperatingSystem.IsMacOS())
 				{
-					ports = MacPorts.Open(name, OnReceived);
+					ports = MacPorts.Open(name, OnReceived, OnSysExReceived);
 				}
 				else if (OperatingSystem.IsWindows())
 				{
-					ports = await WindowsPorts.OpenAsync(name, OnReceived, starting.Token).ConfigureAwait(false);
+					ports = await WindowsPorts.OpenAsync(name, OnReceived, OnSysExReceived, starting.Token).ConfigureAwait(false);
 				}
 
 				if (ports is null)
@@ -218,6 +220,12 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 		Received?.Invoke(message);
 	}
 
+	private void OnSysExReceived(byte[] body)
+	{
+		Activity?.Invoke(true);
+		SysExReceived?.Invoke(body);
+	}
+
 	private void CloseLocked()
 	{
 		IPortPair? ports;
@@ -262,14 +270,14 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 	[SupportedOSPlatform("macos")]
 	private sealed class MacPorts(CoreMidiPorts ports) : IPortPair
 	{
-		public static MacPorts Open(string name, Action<DeviceMessage> received) =>
+		public static MacPorts Open(string name, Action<DeviceMessage> received, Action<byte[]> sysExReceived) =>
 			new(CoreMidiPorts.Create(name, message =>
 			{
 				if (FromShort(message) is { } device)
 				{
 					received(device);
 				}
-			}));
+			}, sysExReceived));
 
 		public void Send(DeviceMessage message)
 		{
@@ -303,17 +311,20 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 		private readonly OutputDevice _output;
 		private readonly InputDevice _input;
 		private readonly Action<DeviceMessage> _received;
+		private readonly Action<byte[]> _sysExReceived;
 
-		private WindowsPorts(WindowsLoopback loopback, OutputDevice output, InputDevice input, Action<DeviceMessage> received)
+		private WindowsPorts(WindowsLoopback loopback, OutputDevice output, InputDevice input, Action<DeviceMessage> received, Action<byte[]> sysExReceived)
 		{
 			_loopback = loopback;
 			_output = output;
 			_input = input;
 			_received = received;
+			_sysExReceived = sysExReceived;
 		}
 
 		// Null without Windows MIDI Services.
-		public static async Task<WindowsPorts?> OpenAsync(string name, Action<DeviceMessage> received, CancellationToken cancellationToken)
+		public static async Task<WindowsPorts?> OpenAsync(
+			string name, Action<DeviceMessage> received, Action<byte[]> sysExReceived, CancellationToken cancellationToken)
 		{
 			if (WindowsLoopback.TryCreate(name, MidiRouter.GetOutputNames(), pairOnly: true) is not { } loopback)
 			{
@@ -340,7 +351,7 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 				output = OutputDevice.GetByName(outputName);
 				output.PrepareForEventsSending();
 				input = InputDevice.GetByName(inputName);
-				var ports = new WindowsPorts(loopback, output, input, received);
+				var ports = new WindowsPorts(loopback, output, input, received, sysExReceived);
 				input.EventReceived += ports.OnEventReceived;
 				input.StartEventsListening();
 				return ports;
@@ -378,6 +389,21 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 		private void OnEventReceived(object? sender, MidiEventReceivedEventArgs e)
 		{
+			// DryWetMidi leaves out F0 and keeps F7.
+			if (e.Event is NormalSysExEvent { Data: { Length: > 0 } data })
+			{
+				try
+				{
+					_sysExReceived(data[^1] == 0xF7 ? data[..^1] : data);
+				}
+				catch (Exception)
+				{
+					// The driver's thread must not see failures
+				}
+
+				return;
+			}
+
 			DeviceMessage? message = e.Event switch
 			{
 				NoteOnEvent on => new DeviceMessage(MidiMessageKind.Note, on.Channel + 1, on.NoteNumber, on.Velocity),

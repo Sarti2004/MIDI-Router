@@ -85,4 +85,7 @@ Each device uses a loopback MIDI port pair:
    - **Faders:** Set Takeover Mode to **Jump**. This allows the Macro Deck sliders to reflect changes made in Cubase.
    - **On/off buttons** (Mute, Solo, Record, etc.): Enable **Toggle**. Otherwise, the function remains active only while the button is held.
 
-**Note:** Export the script again whenever you modify the Virtual Device layout or MIDI assignments.
+**Notes:** 
+- Export the script again whenever you modify the Virtual Device layout or MIDI assignments.
+- Use `midi_router_track_name` and `midi_router_plugin_name` variables to track selected track's name and the name of the plugin 
+- Use channel 15, CC 112–119 for QC
