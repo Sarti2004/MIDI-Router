@@ -97,7 +97,8 @@ internal sealed class PluginIntegration :
 			new SendProgramChangeAction(router),
 			new PanicAction(router),
 			new LearnCodeAction(router, () => _context?.NotificationService),
-			new ExportCubaseAction(_device, () => _context?.NotificationService),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, DeckExportTarget.Cubase),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, DeckExportTarget.Ableton),
 		];
 		_deviceActions = new DeviceActions(Actions, _device, _port);
 
@@ -254,6 +255,14 @@ internal sealed class PluginIntegration :
 			void OnChanged() => mixer.Device.Set(_device.Device);
 			void OnPower() => mixer.Power.Set(_port.State);
 			void OnActivity(bool input) => (input ? mixer.MidiIn : mixer.MidiOut).Pulse();
+			void OnTitle(string variableId)
+			{
+				if (variableId == DeviceActions.TrackTitleVariableId)
+				{
+					mixer.Track.Set(_deviceActions.Title(variableId));
+				}
+			}
+
 			void OnSlider(string variableId, int value)
 			{
 				if (mixer.Levels.TryGetValue(variableId[DeviceActions.SliderPrefix.Length..], out var level))
@@ -275,6 +284,7 @@ internal sealed class PluginIntegration :
 			_port.Activity += OnActivity;
 			_deviceActions.SliderMoved += OnSlider;
 			_deviceActions.LedChanged += OnLed;
+			_deviceActions.TitleChanged += OnTitle;
 			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, MixerView.Folder(mixer)), () =>
 			{
 				foreach (var element in _device.Device.Elements.Where(element => mixer.Lit.TryGetValue(element.Id, out var held) && held.Peek()))
@@ -287,6 +297,7 @@ internal sealed class PluginIntegration :
 				_port.Activity -= OnActivity;
 				_deviceActions.SliderMoved -= OnSlider;
 				_deviceActions.LedChanged -= OnLed;
+				_deviceActions.TitleChanged -= OnTitle;
 			}));
 		}
 

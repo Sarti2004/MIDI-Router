@@ -1,34 +1,14 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using static MIDIRouter.Deck.DawScript;
 
 namespace MIDIRouter.Deck;
 
-// What a name the Cubase script sends names: its SysEx kind byte.
-internal enum TitleKind : byte
-{
-	Track = 0x01,
-	Plugin = 0x02,
-}
-
 internal static class CubaseScript
 {
-	public const string Vendor = "MIDIRouter";
-
 	private const double Cell = 2;
 	private const double LabelHeight = 0.6;
 	private const double SmallLabelHeight = 0.4;
-
-	// The focused Quick Controls are sent back on channel 15, CC 112-119.
-	private const int QuickControlChannel = 15;
-	private const int QuickControlFirstCc = 112;
-	private const int QuickControlCount = 8;
-
-	// The selected track's and the focused plugin's names come as SysEx: F0, 7D (non-commercial id), "MR", the kind
-	// (01 track, 02 plugin), then each UTF-16 code unit as three 7-bit bytes (bits 14-15, 7-13, 0-6), F7.
-	// Names are cut at 64 code units.
-	private static readonly byte[] TitleHeader = [0x7D, 0x4D, 0x52];
-	private const int TitleMaxLength = 64;
 
 	public static IReadOnlyList<string> DriverScriptFolders()
 	{
@@ -122,13 +102,13 @@ internal static class CubaseScript
 		}
 
 		js.AppendLine();
-		js.AppendLine(Invariant($"// Focused Quick Controls: channel {QuickControlChannel}, CC {QuickControlFirstCc}-{QuickControlFirstCc + QuickControlCount - 1}"));
+		js.AppendLine(Invariant($"// Focused Quick Controls: channel {FocusedChannel}, CC {FocusedFirstCc}-{FocusedFirstCc + FocusedCount - 1}"));
 		js.AppendLine("var focusedQuickControls = page.mHostAccess.mFocusedQuickControls");
 
 		js.AppendLine();
 		js.AppendLine("// The selected track's name and the focused plugin's name, as SysEx");
 		js.AppendLine("function sendTitle(activeDevice, kind, title) {");
-		js.AppendLine(Invariant($"\tvar sysex = [0xF0, {string.Join(", ", TitleHeader.Select(b => $"0x{b:X2}"))}, kind]"));
+		js.AppendLine(Invariant($"\tvar sysex = [0xF0, {TitleHeaderHex()}, kind]"));
 		js.AppendLine(Invariant($"\tfor (var i = 0; i < title.length && i < {TitleMaxLength}; ++i) {{"));
 		js.AppendLine("\t\tvar c = title.charCodeAt(i)");
 		js.AppendLine("\t\tsysex.push(c >> 14, (c >> 7) & 0x7F, c & 0x7F)");
@@ -144,7 +124,7 @@ internal static class CubaseScript
 		js.AppendLine("\tvar pluginTitle = ''");
 		js.AppendLine("\tvar pluginCount = 0");
 		js.AppendLine("\tvar onTrack = false");
-		js.AppendLine(Invariant($"\tfor (var i = 0; i < {QuickControlCount}; ++i) {{"));
+		js.AppendLine(Invariant($"\tfor (var i = 0; i < {FocusedCount}; ++i) {{"));
 		js.AppendLine("\t\tvar objectTitle = activeDevice.getState('focusedQuickControlObject' + i)");
 		js.AppendLine("\t\tif (!objectTitle) {");
 		js.AppendLine("\t\t\tcontinue");
@@ -182,10 +162,10 @@ internal static class CubaseScript
 		js.AppendLine(Invariant($"\tsendTitle(activeDevice, 0x{(int)TitleKind.Plugin:X2}, pluginTitle)"));
 		js.AppendLine("}");
 		js.AppendLine();
-		js.AppendLine(Invariant($"for (var i = 0; i < {QuickControlCount}; ++i) {{"));
+		js.AppendLine(Invariant($"for (var i = 0; i < {FocusedCount}; ++i) {{"));
 		js.AppendLine("\tvar focusedQuickControl = surface.makeCustomValueVariable('focusedQuickControl' + (i + 1))");
 		js.AppendLine(Invariant(
-			$"\tfocusedQuickControl.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).bindToControlChange({QuickControlChannel - 1}, {QuickControlFirstCc} + i)"));
+			$"\tfocusedQuickControl.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).bindToControlChange({FocusedChannel - 1}, {FocusedFirstCc} + i)"));
 		js.AppendLine("\tvar quickControl = focusedQuickControls.getByIndex(i)");
 		js.AppendLine("\tpage.makeValueBinding(focusedQuickControl, quickControl).setValueTakeOverModeJump()");
 		js.AppendLine("\tquickControl.mOnTitleChange = function (activeDevice, activeMapping, objectTitle, valueTitle) {");
@@ -222,34 +202,5 @@ internal static class CubaseScript
 		return js.ToString();
 	}
 
-	// A name from a SysEx the script sent; body is what came between F0 and F7.
-	public static bool TryReadTitle(ReadOnlySpan<byte> body, out TitleKind kind, out string title)
-	{
-		kind = default;
-		title = string.Empty;
-		var start = TitleHeader.Length + 1;
-		if (body.Length < start
-			|| !body.StartsWith(TitleHeader)
-			|| (TitleKind)body[TitleHeader.Length] is not (TitleKind.Track or TitleKind.Plugin)
-			|| (body.Length - start) % 3 != 0)
-		{
-			return false;
-		}
-
-		kind = (TitleKind)body[TitleHeader.Length];
-		var units = body[start..];
-		var chars = new char[units.Length / 3];
-		for (var i = 0; i < chars.Length; i++)
-		{
-			chars[i] = (char)(((units[i * 3] & 0x03) << 14) | ((units[(i * 3) + 1] & 0x7F) << 7) | (units[(i * 3) + 2] & 0x7F));
-		}
-
-		var length = chars.Length > 0 && char.IsHighSurrogate(chars[^1]) ? chars.Length - 1 : chars.Length;
-		title = new string(chars, 0, length);
-		return true;
-	}
-
 	private static string Quote(string text) => JsonSerializer.Serialize(text);
-
-	private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }

@@ -38,6 +38,8 @@ internal sealed class MixerModel(DeviceActions actions, MixerArt? art)
 
 	public ActivityLed MidiOut { get; } = new();
 
+	public UiState<string> Track { get; } = new(actions.Title(DeviceActions.TrackTitleVariableId));
+
 	public bool Powered => Power.Value == DevicePortState.On;
 
 	public ConcurrentDictionary<string, UiState<bool>> Lit { get; } = new(StringComparer.Ordinal);
@@ -125,6 +127,8 @@ internal static class MixerView
 	private const double IconSize = 0.05;
 
 	private const double FaderThickness = 0.02;
+
+	private const int TrackNameLength = 10;
 
 	private const double PreviewScale = 4;
 
@@ -333,8 +337,9 @@ internal static class MixerView
 		yield return PowerKey(model, Sub, unit, s);
 	}
 
-	// The device's name, silk-screened, and the MIDI activity LEDs: in for what the DAW sends, out for what the device sends.
-	// Spaced apart rather than pushed by a filling spacer, which takes the whole strip and shoves the LEDs out of it.
+	// The device's name, silk-screened, the DAW's selected track after it, and the MIDI activity LEDs: in for what the DAW
+	// sends, out for what the device sends. Spaced apart rather than pushed by a filling spacer, which takes the whole strip
+	// and shoves the LEDs out of it. With no track its text is empty and shows nothing.
 	private static UiModifier Nameplate(MixerModel model, VirtualDevice device, int columns, double unit, double s)
 	{
 		var text = Math.Min(SmallLabelSize, unit * 0.5);
@@ -357,14 +362,33 @@ internal static class MixerView
 				Background = Channel,
 				Children =
 				[
-					new UiTextRun
+					new UiStack
 					{
-						Key = "name",
-						Text = UiText.Of(device.Name.ToUpperInvariant()),
-						Size = B(s, text),
-						Weight = UiComponentTextWeights.SemiBold,
-						Color = Legend,
-						MaxLines = 1,
+						Key = "labels",
+						Direction = UiComponentDirections.Horizontal,
+						Align = UiComponentAlignments.Center,
+						Gap = B(s, unit * 0.8),
+						Children =
+						[
+							new UiTextRun
+							{
+								Key = "name",
+								Text = UiText.Of(device.Name.ToUpperInvariant()),
+								Size = B(s, text),
+								Weight = UiComponentTextWeights.SemiBold,
+								Color = Legend,
+								MaxLines = 1,
+							},
+							new UiTextRun
+							{
+								Key = "track",
+								Text = UiText.From(() => model.Track.Value.Length > TrackNameLength ? model.Track.Value[..TrackNameLength] : model.Track.Value),
+								Size = B(s, text * 0.85),
+								Weight = UiComponentTextWeights.Medium,
+								Color = MutedLegend,
+								MaxLines = 1,
+							},
+						],
 					},
 					new UiStack
 					{

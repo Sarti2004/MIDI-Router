@@ -70,16 +70,28 @@ internal sealed class DeviceEditorView : IDisposable
 				KeySelector = id => id,
 				Template = (_, _) => Inspector(),
 			},
-			new UiConfigButton
+			new UiConfigStack
 			{
-				Key = "export",
-				Label = Strings.Editor.Export(),
-				Icon = UiIcons.Upload,
-				IconWithLabel = true,
-				Variant = UiButtonVariants.Secondary,
-				Events = [UiEventHandler.OnAsync(UiConfigEvents.Activate, _ => ExportAsync())],
+				Key = "exports",
+				Direction = UiComponentDirections.Horizontal,
+				Align = UiStackAlignments.Start,
+				Children =
+				[
+					ExportButton("export", Strings.Editor.Export(), DeckExportTarget.Cubase),
+					ExportButton("export-ableton", Strings.Editor.ExportAbleton(), DeckExportTarget.Ableton),
+				],
 			},
 		],
+	};
+
+	private UiConfigButton ExportButton(string key, LocalizedText label, DeckExportTarget target) => new()
+	{
+		Key = key,
+		Label = label,
+		Icon = UiIcons.Upload,
+		IconWithLabel = true,
+		Variant = UiButtonVariants.Secondary,
+		Events = [UiEventHandler.OnAsync(UiConfigEvents.Activate, _ => ExportAsync(target))],
 	};
 
 	private UiConfigStack DeviceSettings() => new()
@@ -493,14 +505,18 @@ internal sealed class DeviceEditorView : IDisposable
 		Status(Strings.Editor.Status.Deleted(element.Label), "success");
 	}
 
-	private async Task ExportAsync()
+	private async Task ExportAsync(DeckExportTarget target)
 	{
 		try
 		{
-			var result = await DeckExport.ExportAsync(_store.Device, CancellationToken.None).ConfigureAwait(false);
-			Status(result.FallbackFolder is { } folder
-				? Strings.Editor.Status.ExportedToFolder(folder)
-				: Strings.Editor.Status.Exported(result.Apps), "success");
+			var result = await DeckExport.ExportAsync(_store.Device, target, CancellationToken.None).ConfigureAwait(false);
+			Status((target, result.FallbackFolder) switch
+			{
+				(DeckExportTarget.Ableton, { } folder) => Strings.Editor.Status.ExportedAbletonToFolder(folder),
+				(DeckExportTarget.Ableton, null) => Strings.Editor.Status.ExportedAbleton(),
+				(_, { } folder) => Strings.Editor.Status.ExportedToFolder(folder),
+				_ => Strings.Editor.Status.Exported(result.Apps),
+			}, "success");
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{

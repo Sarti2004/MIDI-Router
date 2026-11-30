@@ -238,8 +238,26 @@
   <data name="Actions.ExportCubase.ExportedToFolder" xml:space="preserve">
     <value>Exported, but no Cubase or Nuendo was found</value>
   </data>
-  <data name="Actions.ExportCubase.Failed" xml:space="preserve">
+  <data name="Actions.Export.Failed" xml:space="preserve">
     <value>Export failed</value>
+  </data>
+  <data name="Actions.ExportAbleton.Name" xml:space="preserve">
+    <value>Export to Ableton Live</value>
+  </data>
+  <data name="Actions.ExportAbleton.Description" xml:space="preserve">
+    <value>Writes the virtual device as an Ableton Live Remote Script.</value>
+  </data>
+  <data name="Actions.ExportAbleton.Exported" xml:space="preserve">
+    <value>Exported to Ableton Live</value>
+  </data>
+  <data name="Actions.ExportAbleton.ExportedDetail" xml:space="preserve">
+    <value>Restart Live, switch the Virtual Device on, then in Settings -&gt; Tempo &amp; MIDI pick the MIDIRouter script as a Control Surface with the device's ports (IN: \{your_device_name\}: Out: \{your_device_name\}). Turn on Remote for both ports so MIDI-mapped controls follow Live.</value>
+  </data>
+  <data name="Actions.ExportAbleton.ExportedToFolder" xml:space="preserve">
+    <value>Exported, but no Ableton User Library was found</value>
+  </data>
+  <data name="Actions.ExportAbleton.ExportedToFolderDetail" xml:space="preserve">
+    <value>Copy the MIDIRouter folder from {folder} into the Remote Scripts folder of your Ableton User Library, then restart Live.</value>
   </data>
   <data name="Editor.Name" xml:space="preserve">
     <value>Name</value>
@@ -304,6 +322,9 @@
   <data name="Editor.Export" xml:space="preserve">
     <value>Export to Cubase</value>
   </data>
+  <data name="Editor.ExportAbleton" xml:space="preserve">
+    <value>Export to Ableton Live</value>
+  </data>
   <data name="Editor.Status.Hint" xml:space="preserve">
     <value>Choose an element above, then press an empty cell to place it, or press an element to select it.</value>
   </data>
@@ -322,6 +343,12 @@
   <data name="Editor.Status.ExportedToFolder" xml:space="preserve">
     <value>Exported to {folder}. No Cubase or Nuendo Driver Scripts folder was found: copy its Local folder into that folder.</value>
   </data>
+  <data name="Editor.Status.ExportedAbleton" xml:space="preserve">
+    <value>Exported to Ableton Live. Restart Live and switch the device on. In Settings -&gt; Tempo &amp; MIDI, pick the MIDIRouter script as a Control Surface with the device's ports, and turn on Remote for both so MIDI-mapped controls follow Live. Channel 15, CC 112–119 control the selected device.</value>
+  </data>
+  <data name="Editor.Status.ExportedAbletonToFolder" xml:space="preserve">
+    <value>Exported to {folder}. No Ableton User Library was found: copy the MIDIRouter folder into its Remote Scripts folder, then restart Live.</value>
+  </data>
   <data name="Editor.Status.ExportFailed" xml:space="preserve">
     <value>Export failed: {error}</value>
   </data>
@@ -334,17 +361,17 @@
   <data name="FolderViews.Mixer.Description" xml:space="preserve">
     <value>The virtual device has its own MIDI ports, and its buttons and faders follow what the DAW sends back.</value>
   </data>
-  <data name="Actions.ExportCubase.NoElements" xml:space="preserve">
+  <data name="Actions.Export.NoElements" xml:space="preserve">
     <value>The virtual device is empty</value>
   </data>
-  <data name="Actions.ExportCubase.NoElementsDetail" xml:space="preserve">
+  <data name="Actions.Export.NoElementsDetail" xml:space="preserve">
     <value>Add buttons and faders on the Virtual Device page of MIDI Router.</value>
   </data>
   <data name="Editor.Status.MoveTargetSelected" xml:space="preserve">
     <value>Press the cell to move the selected element to, or another element to move that one.</value>
   </data>
   <data name="Editor.Status.Duplicate" xml:space="preserve">
-    <value>{element} and {twin} both send {binding}: Cubase sees them as one control.</value>
+    <value>{element} and {twin} both send {binding}: the DAW sees them as one control.</value>
   </data>
   <data name="Actions.ExportCubase.ExportedToFolderDetail" xml:space="preserve">
     <value>Copy the Local folder from {folder} into the Driver Scripts folder. On macOS, Macro Deck also needs access to the Documents folder (System Settings → Privacy &amp; Security → Files and Folders).</value>
@@ -524,10 +551,10 @@
     <value>{name} is the name of the router's own port. Give the Virtual Device another name on its page.</value>
   </data>
   <data name="Device.TrackTitle" xml:space="preserve">
-    <value>{name}: Cubase selected track</value>
+    <value>{name}: Selected track</value>
   </data>
   <data name="Device.PluginTitle" xml:space="preserve">
-    <value>{name}: Cubase focused plugin</value>
+    <value>{name}: Focused plugin</value>
   </data>
   <data name="Editor.Centered.Label" xml:space="preserve">
     <value>Centered (pan)</value>

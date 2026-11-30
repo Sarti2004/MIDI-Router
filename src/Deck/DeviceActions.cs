@@ -178,6 +178,8 @@ internal sealed class DeviceActions
 
 	public bool Led(DeviceElement element) => _leds.GetValueOrDefault(element.Id);
 
+	public string Title(string variableId) => _titles.GetValueOrDefault(variableId) ?? string.Empty;
+
 	public static string SliderVariableId(DeviceElement element) => SliderPrefix + element.Id;
 
 	public static bool OwnsVariable(string localId) =>
@@ -268,7 +270,7 @@ internal sealed class DeviceActions
 
 	private void OnSysExReceived(byte[] body)
 	{
-		if (CubaseScript.TryReadTitle(body, out var kind, out var title))
+		if (DawScript.TryReadTitle(body, out var kind, out var title))
 		{
 			SetTitle(kind == TitleKind.Track ? TrackTitleVariableId : PluginTitleVariableId, title);
 		}

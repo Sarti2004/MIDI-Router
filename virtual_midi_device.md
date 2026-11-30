@@ -2,7 +2,8 @@
 
 The **Virtual Device** is a customizable mixer of buttons and sliders in Macro Deck that works like a hardware MIDI controller. It creates its own midi ports and your DAW recognizes these ports just like those of a physical MIDI controller.
 
-You can also export the device to **Cubase / Nuendo** as a MIDI Remote script, preserving its layout and MIDI assignments. This allows you to map controls using Cubase's Mapping Assistant.
+You can also export the device to **Cubase / Nuendo** as a MIDI Remote script, preserving its layout and MIDI assignments. This allows you to map controls using Cubase's Mapping Assistant. 
+It can also be exported to **Ableton Live** as a Remote Script, which adds the selected device's parameters and track and device names; map the other controls with Live's MIDI Map Mode.
 <img width="1493" height="968" alt="Screenshot 2026-11-18 at 14 53 09" src="https://github.com/user-attachments/assets/f8d90918-dd44-431e-b781-a829790eaaad" />
 
 ## Creating a Virtual Device
@@ -89,3 +90,27 @@ Each device uses a loopback MIDI port pair:
 - Export the script again whenever you modify the Virtual Device layout or MIDI assignments.
 - Use `midi_router_track_name` and `midi_router_plugin_name` variables to track selected track's name and the name of the plugin 
 - Use channel 15, CC 112–119 for QC
+
+## Exporting to Ableton Live
+
+1. Click **Export to Ableton Live** on the Virtual Device tab, or use the **Export to Ableton Live** action.
+
+   The script is saved to your User Library:
+
+   `<User Library>/Remote Scripts/MIDIRouter_<device name>/`
+
+   The User Library is `Documents/Ableton/User Library` on Windows and `Music/Ableton/User Library` on macOS. If it isn't there, the script is saved to `Documents/MIDI Router/Ableton export` (Windows) or `~/Library/Application Support/MIDI Router/Ableton export` (macOS). Copy the `MIDIRouter_…` folder into your User Library's `Remote Scripts` folder.
+
+2. **Turn on the Virtual Device.** and restart Live.
+
+3. In **Settings -> Tempo & MIDI**:
+   - **Control Surface:** choose `MIDIRouter_<device name>`, with the device's port as **Input** and **Output**.
+   - In the MIDI Ports list, turn on **Remote** for the device's input and output. This lets MIDI-mapped controls (mute, solo, faders) send their state back to Macro Deck.
+
+4. **Map your controls** with Live's MIDI Map Mode (Ctrl+M / Cmd+M).
+
+**Notes:**
+- Channel 15, CC 112–119 control the first 8 parameters of the selected device (a rack's macros, or a plugin's configured parameters), without any mapping. On a track where no device has been clicked yet, that is the track's first device. Don't MIDI-map these CCs yourself.
+- In Live's MIDI settings, leave the `Router: <device name>` ports unchecked: they are MIDI Router's side of the device. 
+- `midi_router_track_name` and `midi_router_plugin_name` show the selected track and the selected device.
+- The script only depends on the device's name: export again (and restart Live) only after renaming the Virtual Device.
