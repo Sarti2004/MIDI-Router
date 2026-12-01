@@ -513,7 +513,7 @@ internal sealed class DeviceEditorView : IDisposable
 			Status((target, result.FallbackFolder) switch
 			{
 				(DeckExportTarget.Ableton, { } folder) => Strings.Editor.Status.ExportedAbletonToFolder(folder),
-				(DeckExportTarget.Ableton, null) => Strings.Editor.Status.ExportedAbleton(),
+				(DeckExportTarget.Ableton, null) => Strings.Editor.Status.ExportedAbleton(_store.Device.FocusedChannel.ToString(CultureInfo.InvariantCulture)),
 				(_, { } folder) => Strings.Editor.Status.ExportedToFolder(folder),
 				_ => Strings.Editor.Status.Exported(result.Apps),
 			}, "success");

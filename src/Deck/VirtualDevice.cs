@@ -73,6 +73,14 @@ internal sealed record VirtualDevice(string Name, int Columns, int Rows, IReadOn
 
 	public string Id { get; init; } = DefaultId;
 
+	// Not shown in the editor: the channel the exported scripts use for CC 112-119 (see DawScript).
+	public int FocusedChannel { get; init; } = DawScript.FocusedChannel;
+
+	public bool UsesFocusedCcs(int channel) => Elements.Any(element => DeviceActions.Binding(element) is
+		{ Kind: MidiMessageKind.ControlChange } binding
+		&& binding.Channel == channel
+		&& binding.Number is >= DawScript.FocusedFirstCc and < DawScript.FocusedFirstCc + DawScript.FocusedCount);
+
 	public string? PlacementError(DeviceElement element)
 	{
 		if (element.X < 0 || element.Y < 0 || element.X + element.Width > Columns || element.Y + element.Height > Rows)
@@ -165,7 +173,13 @@ internal sealed record VirtualDevice(string Name, int Columns, int Rows, IReadOn
 			}
 		}
 
-		return device;
+
+		var focusedChannel = document.Version >= 2
+			? Math.Clamp(stored.FocusedChannel, 1, 16)
+			: device.UsesFocusedCcs(DawScript.LegacyFocusedChannel) || device.UsesFocusedCcs(DawScript.FocusedChannel)
+				? DawScript.LegacyFocusedChannel
+				: DawScript.FocusedChannel;
+		return device with { FocusedChannel = focusedChannel };
 	}
 
 	private static object? Normalize(object? value) => value switch
@@ -181,6 +195,6 @@ internal sealed record VirtualDevice(string Name, int Columns, int Rows, IReadOn
 
 	private sealed record DeviceDocument(int Version, IReadOnlyList<VirtualDevice?>? Devices)
 	{
-		public const int CurrentVersion = 1;
+		public const int CurrentVersion = 2;
 	}
 }

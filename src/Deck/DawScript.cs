@@ -13,7 +13,8 @@ internal static class DawScript
 	public const string Vendor = "MIDIRouter";
 
 	// The focused QC (Cubase) or the selected parameters (Live) are sent back on channel 15, CC 112-119.
-	public const int FocusedChannel = 15;
+	public const int FocusedChannel = 16;
+	public const int LegacyFocusedChannel = 15;
 	public const int FocusedFirstCc = 112;
 	public const int FocusedCount = 8;
 

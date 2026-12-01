@@ -67,8 +67,8 @@ internal static class AbletonScript
 
 		PORT_NAME = {{PyQuote(device.Name)}}
 
-		# The selected device's parameters: channel {{FocusedChannel}}, CC {{FocusedFirstCc}}-{{FocusedFirstCc + FocusedCount - 1}}
-		FOCUSED_CHANNEL = {{FocusedChannel - 1}}
+		# The selected device's parameters: channel {{device.FocusedChannel}}, CC {{FocusedFirstCc}}-{{FocusedFirstCc + FocusedCount - 1}}
+		FOCUSED_CHANNEL = {{device.FocusedChannel - 1}}
 		FOCUSED_FIRST_CC = {{FocusedFirstCc}}
 		FOCUSED_COUNT = {{FocusedCount}}
 

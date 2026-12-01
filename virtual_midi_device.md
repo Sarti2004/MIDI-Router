@@ -89,7 +89,7 @@ Each device uses a loopback MIDI port pair:
 **Notes:** 
 - Export the script again whenever you modify the Virtual Device layout or MIDI assignments.
 - Use `midi_router_track_name` and `midi_router_plugin_name` variables to track selected track's name and the name of the plugin 
-- Use channel 15, CC 112–119 for QC
+- Use channel 16, CC 112–119 for QC 
 
 ## Exporting to Ableton Live
 
@@ -110,7 +110,7 @@ Each device uses a loopback MIDI port pair:
 4. **Map your controls** with Live's MIDI Map Mode (Ctrl+M / Cmd+M).
 
 **Notes:**
-- Channel 15, CC 112–119 control the first 8 parameters of the selected device (a rack's macros, or a plugin's configured parameters), without any mapping. On a track where no device has been clicked yet, that is the track's first device. Don't MIDI-map these CCs yourself.
+- Channel 16, CC 112–119 control the first 8 parameters of the selected device (a rack's macros, or a plugin's configured parameters), without any mapping. On a track where no device has been clicked yet, that is the track's first device. Don't MIDI-map these CCs yourself.
 - In Live's MIDI settings, leave the `Router: <device name>` ports unchecked: they are MIDI Router's side of the device. 
 - `midi_router_track_name` and `midi_router_plugin_name` show the selected track and the selected device.
 - The script only depends on the device's name: export again (and restart Live) only after renaming the Virtual Device.

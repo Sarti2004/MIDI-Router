@@ -344,7 +344,7 @@
     <value>Exported to {folder}. No Cubase or Nuendo Driver Scripts folder was found: copy its Local folder into that folder.</value>
   </data>
   <data name="Editor.Status.ExportedAbleton" xml:space="preserve">
-    <value>Exported to Ableton Live. Restart Live and switch the device on. In Settings -&gt; Tempo &amp; MIDI, pick the MIDIRouter script as a Control Surface with the device's ports, and turn on Remote for both so MIDI-mapped controls follow Live. Channel 15, CC 112–119 control the selected device.</value>
+    <value>Exported to Ableton Live. Restart Live and switch the device on. In Settings -&gt; Tempo &amp; MIDI, pick the MIDIRouter script as a Control Surface with the device's ports, and turn on Remote for both so MIDI-mapped controls follow Live. Channel {channel}, CC 112–119 control the selected device.</value>
   </data>
   <data name="Editor.Status.ExportedAbletonToFolder" xml:space="preserve">
     <value>Exported to {folder}. No Ableton User Library was found: copy the MIDIRouter folder into its Remote Scripts folder, then restart Live.</value>

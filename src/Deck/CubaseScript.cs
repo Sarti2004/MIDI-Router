@@ -102,7 +102,7 @@ internal static class CubaseScript
 		}
 
 		js.AppendLine();
-		js.AppendLine(Invariant($"// Focused Quick Controls: channel {FocusedChannel}, CC {FocusedFirstCc}-{FocusedFirstCc + FocusedCount - 1}"));
+		js.AppendLine(Invariant($"// Focused Quick Controls: channel {device.FocusedChannel}, CC {FocusedFirstCc}-{FocusedFirstCc + FocusedCount - 1}"));
 		js.AppendLine("var focusedQuickControls = page.mHostAccess.mFocusedQuickControls");
 
 		js.AppendLine();
@@ -165,7 +165,7 @@ internal static class CubaseScript
 		js.AppendLine(Invariant($"for (var i = 0; i < {FocusedCount}; ++i) {{"));
 		js.AppendLine("\tvar focusedQuickControl = surface.makeCustomValueVariable('focusedQuickControl' + (i + 1))");
 		js.AppendLine(Invariant(
-			$"\tfocusedQuickControl.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).bindToControlChange({FocusedChannel - 1}, {FocusedFirstCc} + i)"));
+			$"\tfocusedQuickControl.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).bindToControlChange({device.FocusedChannel - 1}, {FocusedFirstCc} + i)"));
 		js.AppendLine("\tvar quickControl = focusedQuickControls.getByIndex(i)");
 		js.AppendLine("\tpage.makeValueBinding(focusedQuickControl, quickControl).setValueTakeOverModeJump()");
 		js.AppendLine("\tquickControl.mOnTitleChange = function (activeDevice, activeMapping, objectTitle, valueTitle) {");
