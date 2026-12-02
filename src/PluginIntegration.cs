@@ -71,11 +71,15 @@ internal sealed class PluginIntegration :
 	private readonly ILogger _logger;
 	private readonly HashSet<string> _warnedOperators = new(StringComparer.Ordinal);
 	private readonly Lock _refreshLock = new();
+	private readonly IReadOnlyList<IActionDefinition> _staticActions;
+	private readonly IActionDefinition _powerAction;
+	private readonly Lock _actionsLock = new();
 
 	private volatile IIntegrationContext? _context;
 	private CancellationTokenSource? _lifetime;
 	private bool _refreshScheduled;
 	private volatile IReadOnlyList<VariableDefinition> _variables = RouterVariables;
+	private volatile IReadOnlyList<IActionDefinition> _actions;
 	private CancellationTokenSource? _rename;
 
 	public PluginIntegration(MidiRouter router, IPluginCatalogNotifier catalogNotifier, ILogger logger)
@@ -88,7 +92,8 @@ internal sealed class PluginIntegration :
 		_device = new DeviceStore(logger);
 		_port = new DevicePort(logger);
 
-		Actions =
+		_powerAction = new DevicePowerAction(_port, SetPowerAsync);
+		_staticActions =
 		[
 			new SetModeAction(router),
 			new RoutingSwitchAction(router, SaveEnabledAsync),
@@ -97,10 +102,11 @@ internal sealed class PluginIntegration :
 			new SendProgramChangeAction(router),
 			new PanicAction(router),
 			new LearnCodeAction(router, () => _context?.NotificationService),
-			new ExportDeviceAction(_device, () => _context?.NotificationService, DeckExportTarget.Cubase),
-			new ExportDeviceAction(_device, () => _context?.NotificationService, DeckExportTarget.Ableton),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Cubase),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Ableton),
 		];
-		_deviceActions = new DeviceActions(Actions, _device, _port);
+		_actions = _staticActions;
+		_deviceActions = new DeviceActions(_staticActions, _device, _port);
 
 		_router.Modes.Changed += OnStateChanged;
 		_router.StatusChanged += OnStatusChanged;
@@ -110,7 +116,7 @@ internal sealed class PluginIntegration :
 		_deviceActions.TitleChanged += RefreshDeviceVariable;
 	}
 
-	public IReadOnlyList<IActionDefinition> Actions { get; }
+	public IReadOnlyList<IActionDefinition> Actions => _actions;
 
 	public string ProviderName => "MIDI Router";
 
@@ -241,7 +247,7 @@ internal sealed class PluginIntegration :
 		var surface = request.Surface;
 		if (surface.Kind == UiSurfaceKinds.Page && Attribute(surface, UiPageSurfaceAttributes.PageId) == DeviceEditorView.PageId)
 		{
-			var editor = new DeviceEditorView(_device, _deviceActions, _mixerArt);
+			var editor = new DeviceEditorView(_device, _deviceActions, _mixerArt, () => SetPowerAsync(true));
 			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, editor.Root()), editor.Dispose));
 		}
 
@@ -532,11 +538,28 @@ internal sealed class PluginIntegration :
 	private void OnDeviceChanged()
 	{
 		RenamePorts();
+		RefreshActions();
 		_variables = [.. RouterVariables, .. DeviceActions.Variables(_device.Device)];
 		if (_context is { } context)
 		{
 			_ = NotifyDeclarationsAsync(context);
 		}
+	}
+
+	private void RefreshActions()
+	{
+		var configured = _device.Device.Elements.Count > 0;
+		lock (_actionsLock)
+		{
+			if (configured == _actions.Contains(_powerAction))
+			{
+				return;
+			}
+
+			_actions = configured ? [.. _staticActions, _powerAction] : _staticActions;
+		}
+
+		_catalogNotifier.CatalogChanged("actions", reason: configured ? "Virtual device configured" : "Virtual device emptied");
 	}
 
 	private async Task NotifyDeclarationsAsync(IIntegrationContext context)

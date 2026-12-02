@@ -6,11 +6,15 @@ using MIDIRouter.Deck;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class ExportDeviceAction(DeviceStore store, Func<INotificationService?> notifications, DeckExportTarget target) : IActionDefinition
+internal sealed class ExportDeviceAction(DeviceStore store, Func<INotificationService?> notifications, Func<Task> switchOn, DeckExportTarget target)
+	: IActionDefinition
 {
 	internal DeviceStore Store { get; } = store;
 
 	internal Func<INotificationService?> Notifications { get; } = notifications;
+
+	// The DAW finds the script by the device's ports, so they must be up
+	internal Func<Task> SwitchOn { get; } = switchOn;
 
 	internal DeckExportTarget Target { get; } = target;
 
@@ -58,6 +62,7 @@ internal sealed class ExportDeviceAction(DeviceStore store, Func<INotificationSe
 				_ => (Strings.Actions.ExportCubase.Exported(result.Apps), Strings.Actions.ExportCubase.ExportedDetail()),
 			};
 			await NotifyAsync(title, detail, NotificationSeverity.Success).ConfigureAwait(false);
+			await action.SwitchOn().ConfigureAwait(false);
 
 			return ActionResult.Success();
 		}

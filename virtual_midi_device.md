@@ -74,9 +74,7 @@ Each device uses a loopback MIDI port pair:
 
    On macOS, Macro Deck requests access to the Documents folder on first export.
 
-2. **Turn on the Virtual Device.**
-
-   In Cubase / Nuendo, open the **MIDI Remote** tab and click **Reload Scripts**.
+2. In Cubase / Nuendo, open the **MIDI Remote** tab and click **Reload Scripts**.
 
    Cubase automatically detects the device through its MIDI ports and sends control values back to Macro Deck, keeping buttons and sliders synchronized.
 
@@ -101,7 +99,7 @@ Each device uses a loopback MIDI port pair:
 
    The User Library is `Documents/Ableton/User Library` on Windows and `Music/Ableton/User Library` on macOS. If it isn't there, the script is saved to `Documents/MIDI Router/Ableton export` (Windows) or `~/Library/Application Support/MIDI Router/Ableton export` (macOS). Copy the `MIDIRouter_…` folder into your User Library's `Remote Scripts` folder.
 
-2. **Turn on the Virtual Device.** and restart Live.
+2. **Restart Live.**
 
 3. In **Settings -> Tempo & MIDI**:
    - **Control Surface:** choose `MIDIRouter_<device name>`, with the device's port as **Input** and **Output**.

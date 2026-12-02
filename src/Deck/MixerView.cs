@@ -128,7 +128,8 @@ internal static class MixerView
 
 	private const double FaderThickness = 0.02;
 
-	private const int TrackNameLength = 10;
+	// not sure how much would fit it, need test with small grid
+	private const int TrackNameLength = 16;
 
 	private const double PreviewScale = 4;
 

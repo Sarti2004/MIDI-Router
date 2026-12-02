@@ -115,6 +115,18 @@
   <data name="Actions.Routing.StateOff" xml:space="preserve">
     <value>Routing off</value>
   </data>
+  <data name="Actions.DevicePower.Name" xml:space="preserve">
+    <value>Virtual Device on/off</value>
+  </data>
+  <data name="Actions.DevicePower.Description" xml:space="preserve">
+    <value>Switches the Virtual Device on or off, like its power key. On creates MIDI ports; off removes them.</value>
+  </data>
+  <data name="Actions.DevicePower.StateOn" xml:space="preserve">
+    <value>Device on</value>
+  </data>
+  <data name="Actions.DevicePower.StateOff" xml:space="preserve">
+    <value>Device off</value>
+  </data>
   <data name="Actions.SendCc.Name" xml:space="preserve">
     <value>Send MIDI CC</value>
   </data>
@@ -233,7 +245,7 @@
     <value>Exported to {apps}</value>
   </data>
   <data name="Actions.ExportCubase.ExportedDetail" xml:space="preserve">
-    <value>Switch the Virtual Device on, then click Reload Scripts in the MIDI Remote tab: Cubase finds it by its MIDI ports. For the device to follow Cubase, set fader mappings to Jump and mute or solo buttons to Toggle in the Mapping Assistant.</value>
+    <value>Click Reload Scripts in the MIDI Remote tab: Cubase finds the Virtual Device by its MIDI ports. For the device to follow Cubase, set fader mappings to Jump and mute or solo buttons to Toggle in the Mapping Assistant.</value>
   </data>
   <data name="Actions.ExportCubase.ExportedToFolder" xml:space="preserve">
     <value>Exported, but no Cubase or Nuendo was found</value>
@@ -251,7 +263,7 @@
     <value>Exported to Ableton Live</value>
   </data>
   <data name="Actions.ExportAbleton.ExportedDetail" xml:space="preserve">
-    <value>Restart Live, switch the Virtual Device on, then in Settings -&gt; Tempo &amp; MIDI pick the MIDIRouter script as a Control Surface with the device's ports (IN: \{your_device_name\}: Out: \{your_device_name\}). Turn on Remote for both ports so MIDI-mapped controls follow Live.</value>
+    <value>Restart Live, then in Settings -&gt; Tempo &amp; MIDI pick the MIDIRouter script as a Control Surface with the device's ports (IN: \{your_device_name\}: Out: \{your_device_name\}). Turn on Remote for both ports so MIDI-mapped controls follow Live.</value>
   </data>
   <data name="Actions.ExportAbleton.ExportedToFolder" xml:space="preserve">
     <value>Exported, but no Ableton User Library was found</value>
@@ -338,13 +350,13 @@
     <value>Moved {label} to {position}.</value>
   </data>
   <data name="Editor.Status.Exported" xml:space="preserve">
-    <value>Exported to {apps}. With the device switched on, click Reload Scripts in Cubase's MIDI Remote tab. In the Mapping Assistant, set faders to Jump and mute or solo buttons to Toggle, so the device follows Cubase.</value>
+    <value>Exported to {apps}. Click Reload Scripts in Cubase's MIDI Remote tab. In the Mapping Assistant, set faders to Jump and mute or solo buttons to Toggle, so the device follows Cubase.</value>
   </data>
   <data name="Editor.Status.ExportedToFolder" xml:space="preserve">
     <value>Exported to {folder}. No Cubase or Nuendo Driver Scripts folder was found: copy its Local folder into that folder.</value>
   </data>
   <data name="Editor.Status.ExportedAbleton" xml:space="preserve">
-    <value>Exported to Ableton Live. Restart Live and switch the device on. In Settings -&gt; Tempo &amp; MIDI, pick the MIDIRouter script as a Control Surface with the device's ports, and turn on Remote for both so MIDI-mapped controls follow Live. Channel {channel}, CC 112–119 control the selected device.</value>
+    <value>Exported to Ableton Live. Restart Live. In Settings -&gt; Tempo &amp; MIDI, pick the MIDIRouter script as a Control Surface with the device's ports, and turn on Remote for both so MIDI-mapped controls follow Live. Channel {channel}, CC 112–119 control the selected device.</value>
   </data>
   <data name="Editor.Status.ExportedAbletonToFolder" xml:space="preserve">
     <value>Exported to {folder}. No Ableton User Library was found: copy the MIDIRouter folder into its Remote Scripts folder, then restart Live.</value>

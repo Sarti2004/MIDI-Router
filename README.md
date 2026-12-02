@@ -8,13 +8,15 @@ A Macro Deck 3 plugin that routes input from MIDI keyboards and controllers to m
 
 Built mainly for [DoriDeck](https://github.com/Sarti2004/DoriDeck), but can be used as a standalone MD controller and any other MD plugin can subscribe.
 
-The Virtual MIDI Device supports bidirectional MIDI communication, allowing you to control your DAW from Macro Deck and receive MIDI feedback to keep control values synchronized.
+**Also included:** a [Virtual MIDI Device](virtual_midi_device.md), a controller of buttons and faders in Macro Deck that you map in any music app, with values sent back. One-click setup for Cubase and Ableton Live.
 
-Cubase and Ableton Live support Track, Instrument/Plugin tracking via Virtual Midi Device page and "export device" Action.
 ```
 keyboard ──► MIDI Router ──► virtual / loopback port ──► App(Dorico, etc.)
                   │
                   └── subscribed events ──► Macro Deck triggers, other plugins
+```
+```
+Virtual Midi Device ◄──► virtual ports(IN, OUT) ◄──► App(DAW, etc.)
 ```
 ## Setup
 
@@ -119,6 +121,7 @@ This is particularly useful on Windows, where many MIDI drivers allow only one a
 - Learn MIDI code
 - Export to Cubase
 - Export to Ableton Live
+- Virtual MIDI Device on/off
 
 ## Virtual Device (beta)
 

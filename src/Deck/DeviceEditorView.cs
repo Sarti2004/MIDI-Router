@@ -26,14 +26,16 @@ internal sealed class DeviceEditorView : IDisposable
 	private readonly DeviceStore _store;
 	private readonly DeviceActions _actions;
 	private readonly MixerModel _mixer;
+	private readonly Func<Task> _switchOn;
 	private readonly UiState<DeviceElementKind> _placeKind = new(DeviceElementKind.Button);
 	private readonly UiState<string> _mode = new(PlaceMode);
 	private readonly UiState<(LocalizedText Text, string Severity)> _status = new((Strings.Editor.Status.Hint(), "info"));
 
-	public DeviceEditorView(DeviceStore store, DeviceActions actions, MixerArt? art)
+	public DeviceEditorView(DeviceStore store, DeviceActions actions, MixerArt? art, Func<Task> switchOn)
 	{
 		_store = store;
 		_actions = actions;
+		_switchOn = switchOn;
 		_mixer = new MixerModel(actions, art) { CellPressed = CellPressed };
 		_mixer.Device.Set(store.Device);
 		_store.Changed += OnStoreChanged;
@@ -521,7 +523,11 @@ internal sealed class DeviceEditorView : IDisposable
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
 			Status(Strings.Editor.Status.ExportFailed(ex.Message), "error");
+			return;
 		}
+
+		// The DAW finds the script by the device's ports, so they must be up
+		await _switchOn().ConfigureAwait(false);
 	}
 
 	private void Status(LocalizedText text, string severity) => _status.Set((text, severity));
