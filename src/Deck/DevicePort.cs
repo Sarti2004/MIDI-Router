@@ -34,10 +34,14 @@ internal readonly record struct DevicePowerResult(DevicePowerFailure Failure, st
 
 internal readonly record struct DeviceMessage(MidiMessageKind Kind, int Channel, int Number, int Value);
 
-internal sealed class DevicePort(ILogger logger) : IDisposable
+// drop: .
+internal sealed class DevicePort(ILogger logger, Func<ShortMessage, bool>? drop = null, string label = "Virtual device") : IMidiOut, IDisposable
 {
 	private static readonly TimeSpan PortWait = TimeSpan.FromSeconds(10);
 	private static readonly TimeSpan PortPoll = TimeSpan.FromMilliseconds(250);
+
+	private static readonly Lazy<bool> CanOpenLazy = new(() =>
+		OperatingSystem.IsMacOS() || (OperatingSystem.IsWindows() && WindowsLoopback.IsAvailable()));
 
 	private readonly ILogger _logger = logger.ForContext<DevicePort>();
 	private readonly SemaphoreSlim _switching = new(1, 1);
@@ -52,9 +56,15 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 	public event Action<DeviceMessage>? Received;
 
+	public event Action<ShortMessage>? ShortReceived;
+
 	public event Action<byte[]>? SysExReceived;
 
 	public event Action<bool>? Activity;
+
+	public event Action<DeviceMessage>? Sent;
+
+	public static bool CanOpen => CanOpenLazy.Value;
 
 	public DevicePortState State => _state;
 
@@ -87,11 +97,11 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 			{
 				if (OperatingSystem.IsMacOS())
 				{
-					ports = MacPorts.Open(name, OnReceived, OnSysExReceived);
+					ports = MacPorts.Open(name, OnShortReceived, OnSysExReceived);
 				}
 				else if (OperatingSystem.IsWindows())
 				{
-					ports = await WindowsPorts.OpenAsync(name, OnReceived, OnSysExReceived, starting.Token).ConfigureAwait(false);
+					ports = await WindowsPorts.OpenAsync(name, OnShortReceived, OnSysExReceived, starting.Token).ConfigureAwait(false);
 				}
 
 				if (ports is null)
@@ -105,7 +115,7 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 			catch (Exception ex) when (ex is InvalidOperationException or MidiDeviceException or ArgumentException
 				or DllNotFoundException or EntryPointNotFoundException)
 			{
-				_logger.Warning("The virtual device's ports could not be created: {Error}", ex.Message);
+				_logger.Warning("{Label}: the ports could not be created: {Error}", label, ex.Message);
 				result = new DevicePowerResult(DevicePowerFailure.Failed, ex.Message);
 			}
 
@@ -124,7 +134,7 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 			_heard.Clear();
 
-			_logger.Information("Virtual device on: MIDI ports \"{Name}\".", name);
+			_logger.Information("{Label} on: MIDI ports \"{Name}\".", label, name);
 			SetState(DevicePortState.On);
 			return result;
 		}
@@ -146,7 +156,7 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 			}
 
 			CloseLocked();
-			_logger.Information("Virtual device off: MIDI ports \"{Name}\" removed.", Name);
+			_logger.Information("{Label} off: MIDI ports \"{Name}\" removed.", label, Name);
 			Name = null;
 			SetState(DevicePortState.Off);
 		}
@@ -163,6 +173,24 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 	public void SendControlChange(int channel, int controller, int value) => Send(new DeviceMessage(MidiMessageKind.ControlChange, channel, controller, value));
 
 	public void SendProgramChange(int channel, int program) => Send(new DeviceMessage(MidiMessageKind.ProgramChange, channel, program, 0));
+
+	// Any channel message as is: a note on with velocity 0 stays one, as a control surface sends its releases.
+	public void SendShort(ShortMessage message)
+	{
+		if (message.Status is < 0x80 or >= 0xF0)
+		{
+			return;
+		}
+
+		Write(ports => ports.SendShort(message with { Data1 = (byte)(message.Data1 & 0x7F), Data2 = (byte)(message.Data2 & 0x7F) }));
+	}
+
+	// body: what goes between F0 and F7.
+	public void SendSysEx(ReadOnlySpan<byte> body)
+	{
+		var data = body.ToArray();
+		Write(ports => ports.SendSysEx(data));
+	}
 
 	public void Dispose()
 	{
@@ -182,42 +210,64 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 	private void Send(DeviceMessage message)
 	{
+		var sent = message with
+		{
+			Channel = Math.Clamp(message.Channel, 1, 16),
+			Number = Math.Clamp(message.Number, 0, 127),
+			Value = Math.Clamp(message.Value, 0, 127),
+		};
+
+		if (Write(ports => ports.Send(sent)))
+		{
+			Sent?.Invoke(sent);
+		}
+	}
+
+	private bool Write(Action<IPortPair> write)
+	{
 		lock (_sync)
 		{
 			if (_ports is not { } ports)
 			{
-				return;
+				return false;
 			}
 
 			try
 			{
-				ports.Send(message with
-				{
-					Channel = Math.Clamp(message.Channel, 1, 16),
-					Number = Math.Clamp(message.Number, 0, 127),
-					Value = Math.Clamp(message.Value, 0, 127),
-				});
+				write(ports);
 			}
 			catch (Exception ex) when (ex is MidiDeviceException or ObjectDisposedException or InvalidOperationException)
 			{
-				_logger.Debug(ex, "The virtual device could not send.");
-				return;
+				_logger.Debug(ex, "{Label} could not send.", label);
+				return false;
 			}
 		}
 
 		Activity?.Invoke(false);
+		return true;
 	}
 
-	private void OnReceived(DeviceMessage message)
+	// The first point a message is read: what the port drops goes no further, not even as activity.
+	private void OnShortReceived(ShortMessage message)
 	{
-		/* if (_heard.TryAdd((message.Kind, message.Channel, message.Number), true))
+		if (drop?.Invoke(message) == true)
 		{
-			_logger.Information("From the DAW on \"{Name}\": {Kind} {Number} = {Value}, channel {Channel} (first since switch-on).",
-				Name, message.Kind, message.Number, message.Value, message.Channel);
-		} */
+			return;
+		}
+
+		var device = FromShort(message);
+		var raw = ShortReceived;
+		if (device is null && raw is null)
+		{
+			return;
+		}
 
 		Activity?.Invoke(true);
-		Received?.Invoke(message);
+		raw?.Invoke(message);
+		if (device is { } received)
+		{
+			Received?.Invoke(received);
+		}
 	}
 
 	private void OnSysExReceived(byte[] body)
@@ -265,19 +315,32 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 	private interface IPortPair : IDisposable
 	{
 		void Send(DeviceMessage message);
+
+		void SendShort(ShortMessage message);
+
+		void SendSysEx(byte[] body);
 	}
 
 	[SupportedOSPlatform("macos")]
 	private sealed class MacPorts(CoreMidiPorts ports) : IPortPair
 	{
-		public static MacPorts Open(string name, Action<DeviceMessage> received, Action<byte[]> sysExReceived) =>
-			new(CoreMidiPorts.Create(name, message =>
+		public static MacPorts Open(string name, Action<ShortMessage> received, Action<byte[]> sysExReceived) =>
+			new(CoreMidiPorts.Create(name, received, sysExReceived));
+
+		public void SendShort(ShortMessage message)
+		{
+			// Program change and channel pressure have one data byte.
+			if ((message.Status & 0xF0) is 0xC0 or 0xD0)
 			{
-				if (FromShort(message) is { } device)
-				{
-					received(device);
-				}
-			}, sysExReceived));
+				ports.Send([message.Status, message.Data1]);
+			}
+			else
+			{
+				ports.Send([message.Status, message.Data1, message.Data2]);
+			}
+		}
+
+		public void SendSysEx(byte[] body) => ports.Send([0xF0, .. body, 0xF7]);
 
 		public void Send(DeviceMessage message)
 		{
@@ -310,10 +373,10 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 		private readonly WindowsLoopback _loopback;
 		private readonly OutputDevice _output;
 		private readonly InputDevice _input;
-		private readonly Action<DeviceMessage> _received;
+		private readonly Action<ShortMessage> _received;
 		private readonly Action<byte[]> _sysExReceived;
 
-		private WindowsPorts(WindowsLoopback loopback, OutputDevice output, InputDevice input, Action<DeviceMessage> received, Action<byte[]> sysExReceived)
+		private WindowsPorts(WindowsLoopback loopback, OutputDevice output, InputDevice input, Action<ShortMessage> received, Action<byte[]> sysExReceived)
 		{
 			_loopback = loopback;
 			_output = output;
@@ -324,7 +387,7 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 
 		// Null without Windows MIDI Services.
 		public static async Task<WindowsPorts?> OpenAsync(
-			string name, Action<DeviceMessage> received, Action<byte[]> sysExReceived, CancellationToken cancellationToken)
+			string name, Action<ShortMessage> received, Action<byte[]> sysExReceived, CancellationToken cancellationToken)
 		{
 			if (WindowsLoopback.TryCreate(name, MidiRouter.GetOutputNames(), pairOnly: true) is not { } loopback)
 			{
@@ -379,6 +442,27 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 			});
 		}
 
+		public void SendShort(ShortMessage message)
+		{
+			var data1 = (SevenBitNumber)message.Data1;
+			var data2 = (SevenBitNumber)message.Data2;
+			ChannelEvent channelEvent = (message.Status & 0xF0) switch
+			{
+				0x80 => new NoteOffEvent(data1, data2),
+				0x90 => new NoteOnEvent(data1, data2),
+				0xA0 => new NoteAftertouchEvent(data1, data2),
+				0xB0 => new ControlChangeEvent(data1, data2),
+				0xC0 => new ProgramChangeEvent(data1),
+				0xD0 => new ChannelAftertouchEvent(data1),
+				_ => new PitchBendEvent((ushort)(message.Data1 | (message.Data2 << 7))),
+			};
+			channelEvent.Channel = (FourBitNumber)(byte)(message.Status & 0x0F);
+			_output.SendEvent(channelEvent);
+		}
+
+		// DryWetMidi's SysEx data leaves out F0 and ends with F7.
+		public void SendSysEx(byte[] body) => _output.SendEvent(new NormalSysExEvent([.. body, 0xF7]));
+
 		public void Dispose()
 		{
 			_input.EventReceived -= OnEventReceived;
@@ -404,12 +488,15 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 				return;
 			}
 
-			DeviceMessage? message = e.Event switch
+			ShortMessage? message = e.Event switch
 			{
-				NoteOnEvent on => new DeviceMessage(MidiMessageKind.Note, on.Channel + 1, on.NoteNumber, on.Velocity),
-				NoteOffEvent off => new DeviceMessage(MidiMessageKind.Note, off.Channel + 1, off.NoteNumber, 0),
-				ControlChangeEvent cc => new DeviceMessage(MidiMessageKind.ControlChange, cc.Channel + 1, cc.ControlNumber, cc.ControlValue),
-				ProgramChangeEvent pc => new DeviceMessage(MidiMessageKind.ProgramChange, pc.Channel + 1, pc.ProgramNumber, 0),
+				NoteOnEvent on => Short(0x90, on.Channel, on.NoteNumber, on.Velocity),
+				NoteOffEvent off => Short(0x80, off.Channel, off.NoteNumber, off.Velocity),
+				NoteAftertouchEvent touch => Short(0xA0, touch.Channel, touch.NoteNumber, touch.AftertouchValue),
+				ControlChangeEvent cc => Short(0xB0, cc.Channel, cc.ControlNumber, cc.ControlValue),
+				ProgramChangeEvent pc => Short(0xC0, pc.Channel, pc.ProgramNumber, 0),
+				ChannelAftertouchEvent pressure => Short(0xD0, pressure.Channel, pressure.AftertouchValue, 0),
+				PitchBendEvent bend => Short(0xE0, bend.Channel, bend.PitchValue & 0x7F, bend.PitchValue >> 7),
 				_ => null,
 			};
 
@@ -425,5 +512,8 @@ internal sealed class DevicePort(ILogger logger) : IDisposable
 				}
 			}
 		}
+
+		private static ShortMessage Short(int status, byte channel, int data1, int data2) =>
+			new((byte)(status | channel), (byte)data1, (byte)data2);
 	}
 }

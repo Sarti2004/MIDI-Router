@@ -1,11 +1,10 @@
 using MacroDeck.Localization;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
-using MIDIRouter.Routing;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class SendNoteAction(MidiRouter router) : IActionDefinition
+internal sealed class SendNoteAction(MidiTargets targets) : IActionDefinition
 {
 	private const string ChannelParameter = "channel";
 	private const string NoteParameter = "note";
@@ -22,7 +21,9 @@ internal sealed class SendNoteAction(MidiRouter router) : IActionDefinition
 	private const int DefaultDuration = 100;
 	private const int MaxDuration = 10000;
 
-	internal MidiRouter Router { get; } = router;
+	private readonly Lazy<IReadOnlyList<ActionParameter>> _parameters = new(() => MidiTargets.WithPort(BaseParameters));
+
+	internal MidiTargets Targets { get; } = targets;
 
 	public string Id => "send-note";
 
@@ -30,7 +31,9 @@ internal sealed class SendNoteAction(MidiRouter router) : IActionDefinition
 
 	public LocalizedText Description => Strings.Actions.SendNote.Description();
 
-	public IReadOnlyList<ActionParameter> Parameters { get; } =
+	public IReadOnlyList<ActionParameter> Parameters => _parameters.Value;
+
+	private static IReadOnlyList<ActionParameter> BaseParameters =>
 	[
 		ActionParameter.Number(
 			ChannelParameter,
@@ -90,25 +93,29 @@ internal sealed class SendNoteAction(MidiRouter router) : IActionDefinition
 			var note = ActionParameters.ReadNumber(context.Parameters, NoteParameter, 0, 127, DefaultNote);
 			var velocity = ActionParameters.ReadNumber(context.Parameters, VelocityParameter, 1, 127, DefaultVelocity);
 			var type = context.Parameters.TryGetValue(TypeParameter, out var value) ? value?.ToString() : null;
+			if (await action.Targets.ResolveAsync(context.Parameters).ConfigureAwait(false) is not { } output)
+			{
+				return MidiTargets.DeviceOff();
+			}
 
 			switch (type)
 			{
 				case TypeOn:
-					action.Router.SendNoteOn(channel, note, velocity);
+					output.SendNoteOn(channel, note, velocity);
 					break;
 				case TypeOff:
-					action.Router.SendNoteOff(channel, note);
+					output.SendNoteOff(channel, note);
 					break;
 				default:
 					var duration = ActionParameters.ReadNumber(context.Parameters, DurationParameter, 1, MaxDuration, DefaultDuration);
-					action.Router.SendNoteOn(channel, note, velocity);
+					output.SendNoteOn(channel, note, velocity);
 					try
 					{
 						await Task.Delay(duration, context.CancellationToken).ConfigureAwait(false);
 					}
 					finally
 					{
-						action.Router.SendNoteOff(channel, note);
+						output.SendNoteOff(channel, note);
 					}
 
 					break;

@@ -11,6 +11,7 @@ internal enum DeviceElementKind
 	SmallButton,
 	VerticalSlider,
 	HorizontalSlider,
+	Dial,
 }
 
 internal sealed record DeviceElement(
@@ -27,7 +28,10 @@ internal sealed record DeviceElement(
 	IReadOnlyDictionary<string, object?> Parameters)
 {
 	[JsonIgnore]
-	public bool IsSlider => Kind is DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider;
+	public bool IsSlider => IsContinuous(Kind);
+
+	public static bool IsContinuous(DeviceElementKind kind) =>
+		kind is DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider or DeviceElementKind.Dial;
 
 	public bool Centered { get; init; }
 

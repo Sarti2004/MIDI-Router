@@ -82,6 +82,7 @@ internal static class CubaseScript
 				: (element.X * Cell, element.Y * Cell, element.Width * Cell, (element.Height * Cell) - LabelHeight, LabelHeight);
 			var factory = element switch
 			{
+				{ Kind: DeviceElementKind.Dial } => "makeKnob",
 				{ IsSlider: true } => "makeFader",
 				{ Kind: DeviceElementKind.Button } when midi.Kind == MidiMessageKind.Note => "makeTriggerPad",
 				_ => "makeButton",
@@ -91,7 +92,7 @@ internal static class CubaseScript
 				: Invariant($"bindToControlChange({midi.Channel - 1}, {midi.Number})");
 
 			js.AppendLine(Invariant($"var {name} = surface.{factory}({x}, {y}, {width}, {height})"));
-			if (element.IsSlider)
+			if (element.Kind is DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider)
 			{
 				js.AppendLine(Invariant($"{name}.{(element.Kind == DeviceElementKind.VerticalSlider ? "setTypeVertical" : "setTypeHorizontal")}()"));
 			}

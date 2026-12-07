@@ -35,6 +35,12 @@ internal sealed class PluginIntegration :
 	private const string EnabledStorageKey = "routing-enabled";
 	private const string PowerStorageKey = "virtual-device-power";
 
+	private const string FaderDelayVariable = "MIDI_ROUTER_FADER_DELAY_MS";
+
+	private const string PowerOnActionId = "power-on";
+
+	private static readonly TimeSpan PowerOfferDuration = TimeSpan.FromSeconds(15);
+
 	private static readonly TimeSpan VariableFallbackRefresh = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan StateDebounce = TimeSpan.FromMilliseconds(30);
 
@@ -65,7 +71,11 @@ internal sealed class PluginIntegration :
 	private readonly IPluginCatalogNotifier _catalogNotifier;
 	private readonly DeviceStore _device;
 	private readonly DevicePort _port;
+	private readonly DevicePort _mcuPort;
+	private readonly McuSurface _mcu;
+	private readonly DawVariables _daw;
 	private readonly DeviceActions _deviceActions;
+	private readonly FaderStream _faders;
 	private readonly Lock _sliderRefreshLock = new();
 	private readonly HashSet<string> _movedSliders = new(StringComparer.Ordinal);
 	private readonly ILogger _logger;
@@ -81,6 +91,7 @@ internal sealed class PluginIntegration :
 	private volatile IReadOnlyList<VariableDefinition> _variables = RouterVariables;
 	private volatile IReadOnlyList<IActionDefinition> _actions;
 	private CancellationTokenSource? _rename;
+	private int _offeringPower;
 
 	public PluginIntegration(MidiRouter router, IPluginCatalogNotifier catalogNotifier, ILogger logger)
 	{
@@ -91,15 +102,19 @@ internal sealed class PluginIntegration :
 		_sink = new ClaimSink(this);
 		_device = new DeviceStore(logger);
 		_port = new DevicePort(logger);
+		_mcuPort = new DevicePort(logger, McuSurface.Drops, "MCU");
+		_mcu = new McuSurface(_mcuPort);
+		_daw = new DawVariables(_port, RefreshVariablesAsync, logger);
+		var targets = new MidiTargets(router, _port, OfferPowerOn);
 
 		_powerAction = new DevicePowerAction(_port, SetPowerAsync);
 		_staticActions =
 		[
 			new SetModeAction(router),
 			new RoutingSwitchAction(router, SaveEnabledAsync),
-			new SendControlChangeAction(router),
-			new SendNoteAction(router),
-			new SendProgramChangeAction(router),
+			new SendControlChangeAction(targets),
+			new SendNoteAction(targets),
+			new SendProgramChangeAction(targets),
 			new PanicAction(router),
 			new LearnCodeAction(router, () => _context?.NotificationService),
 			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Cubase),
@@ -107,6 +122,7 @@ internal sealed class PluginIntegration :
 		];
 		_actions = _staticActions;
 		_deviceActions = new DeviceActions(_staticActions, _device, _port);
+		_faders = new FaderStream(logger, FaderDelay());
 
 		_router.Modes.Changed += OnStateChanged;
 		_router.StatusChanged += OnStatusChanged;
@@ -114,6 +130,7 @@ internal sealed class PluginIntegration :
 		_device.Changed += OnDeviceChanged;
 		_deviceActions.SliderMoved += OnSliderMoved;
 		_deviceActions.TitleChanged += RefreshDeviceVariable;
+		_daw.InUseChanged += RefreshActions;
 	}
 
 	public IReadOnlyList<IActionDefinition> Actions => _actions;
@@ -126,11 +143,14 @@ internal sealed class PluginIntegration :
 
 	public IReadOnlyList<VariableDefinition> DeclaredVariables => Variables;
 
-	public bool SupportsCatalog => false;
+	// The DAW variables: a catalog of the virtual device port's messages.
+	public bool SupportsCatalog => DevicePort.CanOpen;
+
+	public string CatalogName => "DAW (Virtual MIDI Device)";
 
 	public bool SupportsSearch => false;
 
-	public bool SupportsPush => false;
+	public bool SupportsPush => DevicePort.CanOpen;
 
 	public bool AllowsMultipleConfigurations => false;
 
@@ -198,7 +218,7 @@ internal sealed class PluginIntegration :
 		_context = null;
 
 		// The ports go with the plugin
-		return _port.SwitchOffAsync();
+		return Task.WhenAll(_port.SwitchOffAsync(), _mcuPort.SwitchOffAsync());
 	}
 
 	public void Dispose()
@@ -209,8 +229,13 @@ internal sealed class PluginIntegration :
 		_device.Changed -= OnDeviceChanged;
 		_deviceActions.SliderMoved -= OnSliderMoved;
 		_deviceActions.TitleChanged -= RefreshDeviceVariable;
+		_daw.InUseChanged -= RefreshActions;
 		_rename?.Cancel();
+		_faders.Dispose();
+		_daw.Dispose();
 		_port.Dispose();
+		_mcu.Dispose();
+		_mcuPort.Dispose();
 		_pluginApi.Dispose();
 		_lifetime?.Dispose();
 	}
@@ -222,15 +247,23 @@ internal sealed class PluginIntegration :
 		Strings.FolderViews.Mixer.Name(),
 		Strings.FolderViews.Mixer.Description());
 
+	private static FolderViewDescriptor McuFolderView { get; } = new(
+		"mcu",
+		Strings.FolderViews.Mcu.Name(),
+		Strings.FolderViews.Mcu.Description());
+
 	private string? _qualifiedMixerViewId;
+	private string? _qualifiedMcuViewId;
 	private volatile MixerArt? _mixerArt;
 
-	public IReadOnlyList<FolderViewDescriptor> GetFolderViews() => [MixerFolderView];
+	public IReadOnlyList<FolderViewDescriptor> GetFolderViews() => [MixerFolderView, McuFolderView];
 
 	public async Task InitializeAsync(IFolderViewProviderContext context, CancellationToken cancellationToken = default)
 	{
 		var registration = await context.RegisterFolderViewAsync(MixerFolderView, cancellationToken).ConfigureAwait(false);
 		_qualifiedMixerViewId = registration.FolderViewId;
+		var mcu = await context.RegisterFolderViewAsync(McuFolderView, cancellationToken).ConfigureAwait(false);
+		_qualifiedMcuViewId = mcu.FolderViewId;
 	}
 
 	public IReadOnlyList<UiSurfaceDeclaration> Surfaces { get; } =
@@ -255,25 +288,38 @@ internal sealed class PluginIntegration :
 			&& Attribute(surface, UiFolderSurfaceAttributes.ViewId) is { } viewId
 			&& (viewId == MixerFolderView.Id || viewId == _qualifiedMixerViewId))
 		{
-			var mixer = new MixerModel(_deviceActions, _mixerArt) { PowerPressed = TogglePowerAsync };
+			var pacer = new ViewPacer(_logger);
+			var mixer = new MixerModel(_deviceActions, _mixerArt, pacer, _faders) { PowerPressed = TogglePowerAsync };
 			mixer.Device.Set(_device.Device);
 			mixer.Power.Set(_port.State);
-			void OnChanged() => mixer.Device.Set(_device.Device);
-			void OnPower() => mixer.Power.Set(_port.State);
-			void OnActivity(bool input) => (input ? mixer.MidiIn : mixer.MidiOut).Pulse();
+			void OnChanged() => pacer.Set(mixer.Device, _device.Device);
+			void OnPower() => pacer.Set(mixer.Power, _port.State);
+			void OnActivity(bool input) => (input ? mixer.MidiIn : mixer.MidiOut).Pulse(pacer);
 			void OnTitle(string variableId)
 			{
 				if (variableId == DeviceActions.TrackTitleVariableId)
 				{
-					mixer.Track.Set(_deviceActions.Title(variableId));
+					pacer.Set(mixer.Track, _deviceActions.Title(variableId));
 				}
 			}
 
 			void OnSlider(string variableId, int value)
 			{
-				if (mixer.Levels.TryGetValue(variableId[DeviceActions.SliderPrefix.Length..], out var level))
+				var elementId = variableId[DeviceActions.SliderPrefix.Length..];
+				if (mixer.Readouts.TryGetValue(elementId, out var readout))
 				{
-					level.Set(value / 127.0);
+					pacer.Set(readout, value);
+				}
+
+				if (mixer.Levels.TryGetValue(elementId, out var level))
+				{
+					pacer.Post(level, () =>
+					{
+						if (!mixer.Drags.IsDragging(elementId))
+						{
+							level.Set(value / 127.0);
+						}
+					});
 				}
 			}
 
@@ -281,17 +327,19 @@ internal sealed class PluginIntegration :
 			{
 				if (mixer.Leds.TryGetValue(elementId, out var led))
 				{
-					led.Set(lit);
+					pacer.Set(led, lit);
 				}
 			}
 
+			var view = new UiView(surface, MixerView.Folder(mixer));
+			pacer.Attach(view);
 			_device.Changed += OnChanged;
 			_port.StateChanged += OnPower;
 			_port.Activity += OnActivity;
 			_deviceActions.SliderMoved += OnSlider;
 			_deviceActions.LedChanged += OnLed;
 			_deviceActions.TitleChanged += OnTitle;
-			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, MixerView.Folder(mixer)), () =>
+			return Task.FromResult<IUiSession?>(new ViewSession(view, () =>
 			{
 				foreach (var element in _device.Device.Elements.Where(element => mixer.Lit.TryGetValue(element.Id, out var held) && held.Peek()))
 				{
@@ -304,10 +352,73 @@ internal sealed class PluginIntegration :
 				_deviceActions.SliderMoved -= OnSlider;
 				_deviceActions.LedChanged -= OnLed;
 				_deviceActions.TitleChanged -= OnTitle;
+				mixer.Drags.Dispose();
+				pacer.Dispose();
 			}));
 		}
 
+		if (surface.Kind == UiSurfaceKinds.Folder
+			&& Attribute(surface, UiFolderSurfaceAttributes.ViewId) is { } mcuViewId
+			&& (mcuViewId == McuFolderView.Id || mcuViewId == _qualifiedMcuViewId))
+		{
+			return Task.FromResult<IUiSession?>(CreateMcuSession(surface));
+		}
+
 		return Task.FromResult<IUiSession?>(null);
+	}
+
+	private ViewSession CreateMcuSession(MacroDeck.Ui.Model.Surfaces.UiSurface surface)
+	{
+		var pacer = new ViewPacer(_logger);
+		var model = new McuModel(_mcu, _mixerArt, pacer, _faders) { PowerPressed = ToggleMcuPowerAsync };
+		model.Power.Set(_mcuPort.State);
+		void OnPower() => pacer.Set(model.Power, _mcuPort.State);
+		void OnDisplay(int strip)
+		{
+			pacer.Set(model.Names[strip], _mcu.Text(0, strip));
+			pacer.Set(model.Values[strip], _mcu.Text(1, strip));
+		}
+
+		void OnLight(int note)
+		{
+			if (model.Lights.TryGetValue(note, out var light))
+			{
+				pacer.Set(light, _mcu.Light(note) != McuLight.Off);
+			}
+		}
+
+		void OnFader(int fader)
+		{
+			if (fader < model.Faders.Count)
+			{
+				var state = model.Faders[fader];
+				var level = _mcu.Fader(fader);
+				pacer.Post(state, () =>
+				{
+					if (!model.Drags.IsDragging(fader))
+					{
+						state.Set(level);
+					}
+				});
+			}
+		}
+
+		var view = new UiView(surface, McuView.Folder(model));
+		pacer.Attach(view);
+		_mcuPort.StateChanged += OnPower;
+		_mcu.DisplayChanged += OnDisplay;
+		_mcu.LightChanged += OnLight;
+		_mcu.FaderMoved += OnFader;
+		return new ViewSession(view, () =>
+		{
+			_mcuPort.StateChanged -= OnPower;
+			_mcu.DisplayChanged -= OnDisplay;
+			_mcu.LightChanged -= OnLight;
+			_mcu.FaderMoved -= OnFader;
+			model.Drags.Dispose();
+			_mcu.ReleaseAll();
+			pacer.Dispose();
+		});
 	}
 
 	private static string? Attribute(MacroDeck.Ui.Model.Surfaces.UiSurface surface, string name) =>
@@ -344,8 +455,38 @@ internal sealed class PluginIntegration :
 		];
 	}
 
+	public ValueTask<VariableCatalogPage> DiscoverAsync(VariableCatalogQuery query, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(DevicePort.CanOpen ? DawVariables.Discover(query) : VariableCatalogPage.Empty);
+
+	public ValueTask<VariableDefinition?> ResolveAsync(string localId, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(DawVariables.Owns(localId)
+			? _daw.Resolve(localId)
+			: _variables.FirstOrDefault(variable => string.Equals(variable.Id, localId, StringComparison.Ordinal)));
+
+	public async ValueTask<IReadOnlyList<VariableValue>> SubscribeAsync(IReadOnlyCollection<string> localIds, CancellationToken cancellationToken = default)
+	{
+		var values = new List<VariableValue>(_daw.Subscribe(localIds));
+		foreach (var localId in localIds.Where(localId => !DawVariables.Owns(localId)))
+		{
+			values.Add(VariableValue.Of(localId, await ReadAsync(localId, cancellationToken).ConfigureAwait(false)));
+		}
+
+		return values;
+	}
+
+	public Task OnAttachedAsync(IVariableSink sink, CancellationToken cancellationToken = default)
+	{
+		_daw.Attach(sink);
+		return Task.CompletedTask;
+	}
+
 	public ValueTask<VariableReading> ReadAsync(string localId, CancellationToken cancellationToken = default)
 	{
+		if (DawVariables.Owns(localId))
+		{
+			return ValueTask.FromResult(_daw.Read(localId));
+		}
+
 		if (DeviceActions.OwnsVariable(localId))
 		{
 			return ValueTask.FromResult(_deviceActions.Read(_device.Device, localId));
@@ -356,9 +497,9 @@ internal sealed class PluginIntegration :
 	}
 
 	public ValueTask<VariableWriteResult> SetValueAsync(string localId, object? value, CancellationToken cancellationToken = default) =>
-		DeviceActions.OwnsVariable(localId)
-			? _deviceActions.WriteAsync(_device.Device, localId, value, cancellationToken)
-			: ValueTask.FromResult(VariableWriteResult.NotWritable());
+		DawVariables.Owns(localId) ? ValueTask.FromResult(_daw.Write(localId, value))
+		: DeviceActions.OwnsVariable(localId) ? _deviceActions.WriteAsync(_device.Device, localId, value, cancellationToken)
+		: ValueTask.FromResult(VariableWriteResult.NotWritable());
 
 	public Task<IReadOnlyList<IntegrationIssue>> GetIssuesAsync(CancellationToken cancellationToken = default)
 	{
@@ -414,12 +555,42 @@ internal sealed class PluginIntegration :
 	// The power key
 	private Task TogglePowerAsync(CancellationToken cancellationToken) => SetPowerAsync(_port.State == DevicePortState.Off);
 
+	private Task ToggleMcuPowerAsync(CancellationToken cancellationToken) => SetMcuPowerAsync(_mcuPort.State == DevicePortState.Off);
+
+	// The MCU's port name is fixed.
+	private async Task SetMcuPowerAsync(bool on)
+	{
+		if (!on)
+		{
+			await _mcuPort.SwitchOffAsync().ConfigureAwait(false);
+			return;
+		}
+
+		var result = await _mcuPort.SwitchOnAsync(McuSurface.PortName, [.. RouterPortName(), _device.Device.Name]).ConfigureAwait(false);
+		if (result.Failure != DevicePowerFailure.None)
+		{
+			await NotifyAsync(Strings.Mcu.PowerFailed(), result.Failure switch
+			{
+				DevicePowerFailure.Unsupported => OperatingSystem.IsWindows() ? Strings.Device.NoMidiServices() : Strings.Device.Unsupported(),
+				DevicePowerFailure.NameTaken => Strings.Mcu.NameTaken(McuSurface.PortName),
+				_ => LocalizedText.FromLiteral(result.Error ?? string.Empty),
+			}).ConfigureAwait(false);
+		}
+	}
+
+	private static double FaderDelay() =>
+		double.TryParse(Environment.GetEnvironmentVariable(FaderDelayVariable), NumberStyles.Float, CultureInfo.InvariantCulture, out var delay)
+		&& delay >= 0
+			? delay
+			: FaderStream.DefaultDelayMs;
+
+	private string[] RouterPortName() => _router.Config.OutputName is { Length: > 0 } routerPort ? [routerPort] : [];
+
 	private async Task SetPowerAsync(bool on)
 	{
 		if (on)
 		{
-			var reserved = _router.Config.OutputName is { Length: > 0 } routerPort ? [routerPort] : Array.Empty<string>();
-			var result = await _port.SwitchOnAsync(_device.Device.Name, reserved).ConfigureAwait(false);
+			var result = await _port.SwitchOnAsync(_device.Device.Name, [.. RouterPortName(), McuSurface.PortName]).ConfigureAwait(false);
 			if (result.Failure != DevicePowerFailure.None)
 			{
 				await NotifyAsync(Strings.Device.PowerFailed(), result.Failure switch
@@ -446,6 +617,43 @@ internal sealed class PluginIntegration :
 				_logger.Warning(ex, "The virtual device's power state could not be saved.");
 			}
 		} */
+	}
+
+	private void OfferPowerOn()
+	{
+		if (_context?.NotificationService is not { } notifications || Interlocked.Exchange(ref _offeringPower, 1) != 0)
+		{
+			return;
+		}
+
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				var result = await notifications.ShowForResultAsync(new NotificationOptions
+				{
+					Title = Strings.Device.Off(),
+					Message = Strings.Device.OffMessage(),
+					Severity = NotificationSeverity.Warning,
+					Popup = NotificationPopup.Toast,
+					Duration = PowerOfferDuration,
+					Actions = [new NotificationAction { Id = PowerOnActionId, Label = Strings.Device.TurnOn(), Style = NotificationActionStyle.Primary }],
+				}).ConfigureAwait(false);
+
+				if (result.ActionId == PowerOnActionId && _port.State == DevicePortState.Off)
+				{
+					await SetPowerAsync(true).ConfigureAwait(false);
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.Debug(ex, "The offer to switch the Virtual Device on failed.");
+			}
+			finally
+			{
+				Volatile.Write(ref _offeringPower, 0);
+			}
+		});
 	}
 
 	// Toasts are best effort.
@@ -546,9 +754,10 @@ internal sealed class PluginIntegration :
 		}
 	}
 
+	// Show action only if Virtual Midi Device available
 	private void RefreshActions()
 	{
-		var configured = _device.Device.Elements.Count > 0;
+		var configured = _device.Device.Elements.Count > 0 || _daw.InUse;
 		lock (_actionsLock)
 		{
 			if (configured == _actions.Contains(_powerAction))
@@ -575,6 +784,10 @@ internal sealed class PluginIntegration :
 	}
 
 	private void OnSliderMoved(string variableId, int value) => RefreshDeviceVariable(variableId);
+
+	// DAW variables changed and the host attached no push sink: have it read them again.
+	private Task RefreshVariablesAsync(IReadOnlyCollection<string> localIds) =>
+		_context?.Variables.RequestDefinitionRefreshAsync(localIds) ?? Task.CompletedTask;
 
 	// A device variable changed: have the host read it again, once per burst of changes.
 	private void RefreshDeviceVariable(string variableId)

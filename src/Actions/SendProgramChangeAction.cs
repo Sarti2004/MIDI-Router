@@ -1,16 +1,18 @@
 using MacroDeck.Localization;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
-using MIDIRouter.Routing;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class SendProgramChangeAction(MidiRouter router) : IActionDefinition
+internal sealed class SendProgramChangeAction(MidiTargets targets) : IActionDefinition
 {
 	private const string ChannelParameter = "channel";
 	private const string ProgramParameter = "program";
 
-	internal MidiRouter Router { get; } = router;
+	// Lazy: maybe move it later to Base class as some actions use it
+	private readonly Lazy<IReadOnlyList<ActionParameter>> _parameters = new(() => MidiTargets.WithPort(BaseParameters));
+
+	internal MidiTargets Targets { get; } = targets;
 
 	public string Id => "send-program-change";
 
@@ -18,7 +20,9 @@ internal sealed class SendProgramChangeAction(MidiRouter router) : IActionDefini
 
 	public LocalizedText Description => Strings.Actions.SendProgram.Description();
 
-	public IReadOnlyList<ActionParameter> Parameters { get; } =
+	public IReadOnlyList<ActionParameter> Parameters => _parameters.Value;
+
+	private static IReadOnlyList<ActionParameter> BaseParameters =>
 	[
 		ActionParameter.Number(
 			ChannelParameter,
@@ -43,12 +47,17 @@ internal sealed class SendProgramChangeAction(MidiRouter router) : IActionDefini
 
 	private sealed class Executor(SendProgramChangeAction action) : IActionExecutor
 	{
-		public Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
+		public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
 		{
-			action.Router.SendProgramChange(
+			if (await action.Targets.ResolveAsync(context.Parameters).ConfigureAwait(false) is not { } output)
+			{
+				return MidiTargets.DeviceOff();
+			}
+
+			output.SendProgramChange(
 				ActionParameters.ReadNumber(context.Parameters, ChannelParameter, 1, 16, 1),
 				ActionParameters.ReadNumber(context.Parameters, ProgramParameter, 0, 127, 0));
-			return Task.FromResult(ActionResult.Success());
+			return ActionResult.Success();
 		}
 	}
 }

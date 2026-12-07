@@ -10,7 +10,7 @@ internal interface IClaimSink
 	ValueTask DeliverAsync(ClaimedMessage message, IReadOnlyList<Subscriber> recipients);
 }
 
-internal sealed class MidiRouter : IDisposable
+internal sealed class MidiRouter : IMidiOut, IDisposable
 {
 	private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 	private static readonly TimeSpan HotplugDelay = TimeSpan.FromMilliseconds(250);

@@ -389,20 +389,15 @@ internal sealed class DeviceEditorView : IDisposable
 	// A new element sends the next note (buttons) or CC (sliders) not yet used on its channel.
 	private DeviceElement NewElement(VirtualDevice device, DeviceElementKind kind, int x, int y, int slot)
 	{
-		var slider = kind is DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider;
+		var slider = DeviceElement.IsContinuous(kind);
 		var actionId = slider ? DeviceActions.SendControlChange : DeviceActions.SendNote;
 		var messageKind = slider ? MidiMessageKind.ControlChange : MidiMessageKind.Note;
 		var used = device.Elements.Select(DeviceActions.Binding).OfType<MidiBinding>()
 			.Where(binding => binding.Kind == messageKind && binding.Channel == DefaultChannel).Select(binding => binding.Number).ToHashSet();
 		var number = Enumerable.Range(0, 128).Select(n => ((slider ? FirstController : FirstNote) + n) % 128).FirstOrDefault(n => !used.Contains(n));
 
-		var name = kind switch
-		{
-			DeviceElementKind.SmallButton => "Small",
-			DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider => "Fader",
-			_ => "Button",
-		};
-		var count = device.Elements.Count(element => element.IsSlider == slider && (element.Kind == DeviceElementKind.SmallButton) == (kind == DeviceElementKind.SmallButton));
+		var name = DefaultName(kind);
+		var count = device.Elements.Count(element => DefaultName(element.Kind) == name);
 		string label, id;
 		do
 		{
@@ -424,6 +419,14 @@ internal sealed class DeviceEditorView : IDisposable
 		};
 		return device.PlacementError(longer) is null ? longer : element;
 	}
+
+	private static string DefaultName(DeviceElementKind kind) => kind switch
+	{
+		DeviceElementKind.SmallButton => "Small",
+		DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider => "Fader",
+		DeviceElementKind.Dial => "Dial",
+		_ => "Button",
+	};
 
 	private void ChangeAction(string actionId)
 	{
@@ -555,6 +558,7 @@ internal sealed class DeviceEditorView : IDisposable
 		DeviceElementKind.SmallButton => Strings.Editor.Kinds.SmallButton(),
 		DeviceElementKind.VerticalSlider => Strings.Editor.Kinds.VerticalSlider(),
 		DeviceElementKind.HorizontalSlider => Strings.Editor.Kinds.HorizontalSlider(),
+		DeviceElementKind.Dial => Strings.Editor.Kinds.Dial(),
 		_ => Strings.Editor.Kinds.Button(),
 	};
 
@@ -563,6 +567,7 @@ internal sealed class DeviceEditorView : IDisposable
 		DeviceElementKind.SmallButton => UiIcons.Grid,
 		DeviceElementKind.VerticalSlider => UiIcons.Sliders,
 		DeviceElementKind.HorizontalSlider => UiIcons.AlignMiddle,
+		DeviceElementKind.Dial => UiIcons.Disc,
 		_ => UiIcons.ActionButtonType,
 	};
 }

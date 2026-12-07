@@ -3,6 +3,7 @@ using System.Globalization;
 using MacroDeck.Localization;
 using MacroDeck.Sdk.Actions;
 using MacroDeck.Sdk.Variables;
+using MIDIRouter.Actions;
 
 namespace MIDIRouter.Deck;
 
@@ -65,12 +66,15 @@ internal sealed class DeviceActions
 	public IReadOnlyDictionary<string, IActionDefinition> ById { get; }
 
 	public IReadOnlyList<IActionDefinition> For(DeviceElementKind kind) =>
-		kind is DeviceElementKind.VerticalSlider or DeviceElementKind.HorizontalSlider
-			? [.. All.Where(action => action.Id == SendControlChange)]
+		DeviceElement.IsContinuous(kind)
+			?[.. All.Where(action => action.Id == SendControlChange)]
 			: All;
 
+	// Elements always send on the device's own port, so the Send actions' port choice is not theirs.
 	public static bool IsEdited(DeviceElement element, ActionParameter parameter) =>
-		!(element.IsSlider && parameter.Name == ValueParameter) && !(element.ActionId == SendNote && parameter.Name == DurationParameter);
+		!(element.IsSlider && parameter.Name == ValueParameter)
+		&& !(element.ActionId == SendNote && parameter.Name == DurationParameter)
+		&& parameter.Name != MidiTargets.PortParameter;
 
 	public static MidiBinding? Binding(DeviceElement element)
 	{
@@ -87,7 +91,9 @@ internal sealed class DeviceActions
 	public Dictionary<string, object?> Defaults(string actionId, int channel, int number)
 	{
 		var parameters = ById.TryGetValue(actionId, out var action)
-			? action.Parameters.ToDictionary(parameter => parameter.Name, parameter => parameter.DefaultValue, StringComparer.Ordinal)
+			? action.Parameters
+				.Where(parameter => parameter.Name != MidiTargets.PortParameter)
+				.ToDictionary(parameter => parameter.Name, parameter => parameter.DefaultValue, StringComparer.Ordinal)
 			: new Dictionary<string, object?>(StringComparer.Ordinal);
 		parameters[ChannelParameter] = (double)channel;
 		parameters[actionId switch
@@ -165,6 +171,14 @@ internal sealed class DeviceActions
 		}
 
 		return Task.CompletedTask;
+	}
+
+	public void Hold(string variableId)
+	{
+		if (IsOn)
+		{
+			_touched[variableId] = Environment.TickCount64;
+		}
 	}
 
 	public int SliderValue(DeviceElement element) =>

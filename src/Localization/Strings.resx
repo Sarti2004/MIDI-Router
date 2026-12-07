@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- The default-language file. Every translation is checked against it and the fallback chain ends
        here, so it is required even for a plugin that ships one language. Add a language by adding
@@ -131,7 +131,7 @@
     <value>Send MIDI CC</value>
   </data>
   <data name="Actions.SendCc.Description" xml:space="preserve">
-    <value>Sends CC message to the router's output port.</value>
+    <value>Sends CC message to the router's output port or to the virtual device's port.</value>
   </data>
   <data name="Actions.SendCc.Channel" xml:space="preserve">
     <value>Channel</value>
@@ -146,7 +146,7 @@
     <value>Send MIDI note</value>
   </data>
   <data name="Actions.SendNote.Description" xml:space="preserve">
-    <value>Sends a note to the router's output port.</value>
+    <value>Sends a note to the router's output port or to the virtual device's port.</value>
   </data>
   <data name="Actions.SendNote.Channel" xml:space="preserve">
     <value>Channel</value>
@@ -188,7 +188,7 @@
     <value>Send MIDI Program Change</value>
   </data>
   <data name="Actions.SendProgram.Description" xml:space="preserve">
-    <value>Sends a Program Change to the router's output port.</value>
+    <value>Sends a Program Change to the router's output port, or to the virtual device's port when chosen.</value>
   </data>
   <data name="Actions.SendProgram.Channel" xml:space="preserve">
     <value>Channel</value>
@@ -295,6 +295,9 @@
   <data name="Editor.Kinds.HorizontalSlider" xml:space="preserve">
     <value>Horizontal slider</value>
   </data>
+  <data name="Editor.Kinds.Dial" xml:space="preserve">
+    <value>Dial</value>
+  </data>
   <data name="Editor.Selected" xml:space="preserve">
     <value>{label} at {position}</value>
   </data>
@@ -372,6 +375,57 @@
   </data>
   <data name="FolderViews.Mixer.Description" xml:space="preserve">
     <value>The virtual device has its own MIDI ports, and its buttons and faders follow what the DAW sends back.</value>
+  </data>
+  <data name="FolderViews.Mcu.Name" xml:space="preserve">
+    <value>MCU</value>
+  </data>
+  <data name="FolderViews.Mcu.Description" xml:space="preserve">
+    <value>A Mackie Control surface on its own MIDI port, "MIDI Router MCU".</value>
+  </data>
+  <data name="Mcu.PowerFailed" xml:space="preserve">
+    <value>The MCU couldn't switch on</value>
+  </data>
+  <data name="Mcu.NameTaken" xml:space="preserve">
+    <value>{name} is also the Virtual Device's or the router's port name. Rename that one to use the MCU.</value>
+  </data>
+  <data name="Mcu.Bank" xml:space="preserve">
+    <value>BANK</value>
+  </data>
+  <data name="Mcu.Channel" xml:space="preserve">
+    <value>CH</value>
+  </data>
+  <data name="Mcu.BankLeft" xml:space="preserve">
+    <value>Previous bank</value>
+  </data>
+  <data name="Mcu.BankRight" xml:space="preserve">
+    <value>Next bank</value>
+  </data>
+  <data name="Mcu.ChannelLeft" xml:space="preserve">
+    <value>Previous channel</value>
+  </data>
+  <data name="Mcu.ChannelRight" xml:space="preserve">
+    <value>Next channel</value>
+  </data>
+  <data name="Mcu.Stop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="Mcu.Play" xml:space="preserve">
+    <value>Play</value>
+  </data>
+  <data name="Mcu.Record" xml:space="preserve">
+    <value>Record</value>
+  </data>
+  <data name="Mcu.Rec" xml:space="preserve">
+    <value>REC</value>
+  </data>
+  <data name="Mcu.Solo" xml:space="preserve">
+    <value>SOLO</value>
+  </data>
+  <data name="Mcu.Mute" xml:space="preserve">
+    <value>MUTE</value>
+  </data>
+  <data name="Mcu.Select" xml:space="preserve">
+    <value>SEL</value>
   </data>
   <data name="Actions.Export.NoElements" xml:space="preserve">
     <value>The virtual device is empty</value>
@@ -553,6 +607,18 @@
   <data name="Device.PowerFailed" xml:space="preserve">
     <value>The Virtual Device couldn't switch on</value>
   </data>
+  <data name="Device.SendWhileOff" xml:space="preserve">
+    <value>The Virtual Device is off, so nothing was sent to its port. Switch it on with its power key in the mixer, or with the Virtual Device power action.</value>
+  </data>
+  <data name="Device.Off" xml:space="preserve">
+    <value>The Virtual Device is off</value>
+  </data>
+  <data name="Device.OffMessage" xml:space="preserve">
+    <value>A Send action to its port sent nothing. Switch it on to send.</value>
+  </data>
+  <data name="Device.TurnOn" xml:space="preserve">
+    <value>Turn on</value>
+  </data>
   <data name="Device.NoMidiServices" xml:space="preserve">
     <value>It needs Windows MIDI Services to create its MIDI ports, and this PC doesn't have it. Install Windows MIDI Services, then switch the device on again.</value>
   </data>
@@ -560,7 +626,7 @@
     <value>This system can't create MIDI ports for it.</value>
   </data>
   <data name="Device.NameTaken" xml:space="preserve">
-    <value>{name} is the name of the router's own port. Give the Virtual Device another name on its page.</value>
+    <value>{name} is the name of the router's own port or of the MCU's. Give the Virtual Device another name on its page.</value>
   </data>
   <data name="Device.TrackTitle" xml:space="preserve">
     <value>{name}: Selected track</value>
@@ -573,5 +639,47 @@
   </data>
   <data name="Editor.Centered.Description" xml:space="preserve">
     <value>Rests in the middle and reads left and right, with a detent at the centre. Double-press it to centre it. For pan.</value>
+  </data>
+  <data name="Actions.Port.Label" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="Actions.Port.Description" xml:space="preserve">
+    <value>Where the message goes. The virtual device's port goes straight to the DAW, which can answer on the DAW variables; it switches on if it's off.</value>
+  </data>
+  <data name="Actions.Port.Router" xml:space="preserve">
+    <value>Router output</value>
+  </data>
+  <data name="Actions.Port.Device" xml:space="preserve">
+    <value>Virtual device</value>
+  </data>
+  <data name="Daw.Folders.Cc" xml:space="preserve">
+    <value>Control Change (CC)</value>
+  </data>
+  <data name="Daw.Folders.Note" xml:space="preserve">
+    <value>Notes</value>
+  </data>
+  <data name="Daw.Folders.Program" xml:space="preserve">
+    <value>Program Change</value>
+  </data>
+  <data name="Daw.Folders.Channel" xml:space="preserve">
+    <value>Channel {channel}</value>
+  </data>
+  <data name="Daw.Cc.Name" xml:space="preserve">
+    <value>DAW: CC {number}, channel {channel}</value>
+  </data>
+  <data name="Daw.Cc.Description" xml:space="preserve">
+    <value>The last value of this CC on the virtual device's port, from the DAW or sent to it. Setting it sends the CC to the DAW.</value>
+  </data>
+  <data name="Daw.Note.Name" xml:space="preserve">
+    <value>DAW: note {note} ({number}), channel {channel}</value>
+  </data>
+  <data name="Daw.Note.Description" xml:space="preserve">
+    <value>The velocity the DAW last sent for this note on the virtual device's port, 0 when off. Use it for button lights.</value>
+  </data>
+  <data name="Daw.Program.Name" xml:space="preserve">
+    <value>DAW: program, channel {channel}</value>
+  </data>
+  <data name="Daw.Program.Description" xml:space="preserve">
+    <value>The last program number on the virtual device's port, from the DAW or sent to it. Setting it sends a Program Change to the DAW.</value>
   </data>
 </root>

@@ -87,13 +87,13 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 	/// <summary>Puts one message out of the source; dropped once disposed.</summary>
 	public void Send(ReadOnlySpan<byte> message)
 	{
-		if (Volatile.Read(ref _disposed) != 0 || message.Length is 0 or > 3)
+		if (Volatile.Read(ref _disposed) != 0 || message.Length is 0 or > SysExMaxLength)
 		{
 			return;
 		}
 
 		// A MIDIPacketList holding one packet, packed to 4 bytes: count, then time stamp (0 = now), length and data.
-		var list = stackalloc byte[24];
+		var list = stackalloc byte[14 + message.Length];
 		*(uint*)list = 1;
 		*(ulong*)(list + 4) = 0;
 		*(ushort*)(list + 12) = (ushort)message.Length;

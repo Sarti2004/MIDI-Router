@@ -14,11 +14,15 @@ internal sealed record MixerArt(UiResource Panel)
 	public static string Folder { get; } = Path.Combine(AppContext.BaseDirectory, "Assets", "Mixer");
 }
 
-internal sealed class MixerModel(DeviceActions actions, MixerArt? art)
+internal sealed class MixerModel(DeviceActions actions, MixerArt? art, ViewPacer? pacer = null, FaderStream? stream = null)
 {
 	public DeviceActions Actions { get; } = actions;
 
 	public MixerArt? Art { get; } = art;
+
+	public ViewPacer Pacer { get; } = pacer ?? new ViewPacer(Serilog.Core.Logger.None);
+
+	public FaderDrags<string> Drags { get; } = new(stream);
 
 	public UiState<VirtualDevice> Device { get; } = new(VirtualDevice.Default);
 
@@ -52,50 +56,38 @@ internal sealed class MixerModel(DeviceActions actions, MixerArt? art)
 
 	public UiState<bool> Led(DeviceElement element) => Leds.GetOrAdd(element.Id, _ => new UiState<bool>(Actions.Led(element)));
 
+	public ConcurrentDictionary<string, UiState<int>> Readouts { get; } = new(StringComparer.Ordinal);
+
 	public UiState<double> Level(DeviceElement element) =>
 		Levels.GetOrAdd(element.Id, _ => new UiState<double>(Actions.SliderValue(element) / 127.0));
+
+	public UiState<int> Readout(DeviceElement element) =>
+		Readouts.GetOrAdd(element.Id, _ => new UiState<int>(Actions.SliderValue(element)));
 }
 
-// copy-paste not sure about it
 internal sealed class ActivityLed
 {
 	private const long GlowMs = 70;
 
 	private long _offAt;
-	private int _lit;
+	private int _pulsed;
 
 	public UiState<bool> Lit { get; } = new(false);
 
-	public void Pulse()
+	public void Pulse(ViewPacer pacer)
 	{
 		Volatile.Write(ref _offAt, Environment.TickCount64 + GlowMs);
-		if (Interlocked.Exchange(ref _lit, 1) == 0)
-		{
-			Lit.Set(true);
-			_ = GoOutAsync();
-		}
+		Volatile.Write(ref _pulsed, 1);
+		pacer.Post(this, () => Draw(pacer));
 	}
 
-	private async Task GoOutAsync()
+	private void Draw(ViewPacer pacer)
 	{
-		while (true)
+		var lit = Interlocked.Exchange(ref _pulsed, 0) != 0 || Volatile.Read(ref _offAt) > Environment.TickCount64;
+		Lit.Set(lit);
+		if (lit)
 		{
-			var wait = Volatile.Read(ref _offAt) - Environment.TickCount64;
-			if (wait > 0)
-			{
-				await Task.Delay(TimeSpan.FromMilliseconds(wait)).ConfigureAwait(false);
-				continue;
-			}
-
-			Lit.Set(false);
-			Volatile.Write(ref _lit, 0);
-
-			if (Volatile.Read(ref _offAt) <= Environment.TickCount64 || Interlocked.Exchange(ref _lit, 1) != 0)
-			{
-				return;
-			}
-
-			Lit.Set(true);
+			pacer.Post(this, () => Draw(pacer));
 		}
 	}
 }
@@ -394,6 +386,7 @@ internal static class MixerView
 					new UiStack
 					{
 						Key = "midi",
+						MainSize = B(s, 0.25),
 						Direction = UiComponentDirections.Horizontal,
 						Align = UiComponentAlignments.Center,
 						Gap = B(s, unit * 0.3),
@@ -573,7 +566,8 @@ internal static class MixerView
 
 	private static UiModifier Slider(MixerModel model, DeviceElement element, double s, int columns, int rows)
 	{
-		var vertical = element.Kind == DeviceElementKind.VerticalSlider;
+		var dial = element.Kind == DeviceElementKind.Dial;
+		var vertical = element.Kind == DeviceElementKind.VerticalSlider || dial;
 		var direction = vertical ? UiComponentDirections.Vertical : UiComponentDirections.Horizontal;
 		var label = Label(element.Label, SmallLabelSize, Legend, s);
 
@@ -596,7 +590,7 @@ internal static class MixerView
 						Key = "icon-turn",
 						Rotation = vertical ? 0 : 90,
 						MainSize = B(s, IconSize),
-						Children = [new UiIcon { Key = "icon", Icon = UiIcons.Sliders, Size = B(s, IconSize), Color = element.Color ?? MutedLegend }],
+						Children = [new UiIcon { Key = "icon", Icon = dial ? UiIcons.Disc : UiIcons.Sliders, Size = B(s, IconSize), Color = element.Color ?? MutedLegend }],
 					},
 					label,
 				],
@@ -605,10 +599,12 @@ internal static class MixerView
 		else
 		{
 			var level = model.Level(element);
+			var shown = model.Readout(element);
+			var hooks = Hooks(model, element, vertical, level, shown);
 			var readout = new UiTextRun
 			{
 				Key = "val",
-				Text = UiText.From(() => Readout(element, (int)Math.Round(level.Value * 127))),
+				Text = UiText.From(() => Readout(element, shown.Value)),
 				Size = B(s, SmallLabelSize),
 				Weight = UiComponentTextWeights.Medium,
 
@@ -617,10 +613,35 @@ internal static class MixerView
 				Align = UiComponentAlignments.Center,
 				MaxLines = 1,
 			};
-			UiElement fader = Fader(element, vertical, level, s, model);
-			if (element.Centered)
+			UiElement fader;
+			if (dial)
 			{
-				fader = new UiLayer { Key = "trk", Fill = true, Children = [CenterMark(vertical, s), fader] };
+				// The readout sits in the middle of the arc, under the dial, where a press does not move it.
+				fader = new UiLayer
+				{
+					Key = "trk",
+					Fill = true,
+					Children =
+					[
+						new UiStack
+						{
+							Key = "mid",
+							Fill = true,
+							Justify = UiComponentJustify.Center,
+							Align = UiComponentAlignments.Center,
+							Children = [readout],
+						},
+						Knob(element, level, hooks, s, model),
+					],
+				};
+			}
+			else
+			{
+				fader = Fader(element, vertical, level, hooks, s, model);
+				if (element.Centered)
+				{
+					fader = new UiLayer { Key = "trk", Fill = true, Children = [CenterMark(vertical, s), fader] };
+				}
 			}
 
 			channel = new UiStack
@@ -631,7 +652,7 @@ internal static class MixerView
 				Gap = B(s, 0.008),
 				Padding = B(s, 0.012),
 				Background = Channel,
-				Children = vertical ? [readout, fader, label] : [fader],
+				Children = dial ? [fader, label] : vertical ? [readout, fader, label] : [fader],
 			};
 		}
 
@@ -652,7 +673,7 @@ internal static class MixerView
 
 	// Macro Deck's own slider, in the element's color. A centered one has no level bar, which would fill from one end:
 	// its knob over the center mark shows the position, as on a pan pot.
-	private static UiSlider Fader(DeviceElement element, bool vertical, UiState<double> level, double s, MixerModel model) => new()
+	private static UiSlider Fader(DeviceElement element, bool vertical, UiState<double> level, FaderHooks<string> hooks, double s, MixerModel model) => new()
 	{
 		Key = "fd",
 		Fill = true,
@@ -666,25 +687,52 @@ internal static class MixerView
 		Thickness = B(s, FaderThickness),
 		Events =
 		[
-			UiEventHandler.OnAsync(UiComponentEvents.Adjust, (data, cancellationToken) => Slide(model, element, level, data, cancellationToken)),
-			UiEventHandler.OnAsync(UiComponentEvents.Change, (data, cancellationToken) => Slide(model, element, level, data, cancellationToken)),
+			UiEventHandler.On(UiComponentEvents.PointerDown, data => model.Drags.PointerDown(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.PointerMove, data => model.Drags.PointerMove(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.PointerUp, data => model.Drags.PointerUp(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.Adjust, data => model.Drags.Adjust(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.Change, data => model.Drags.Change(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.DragEnd, () => model.Drags.DragEnd(hooks)),
 			.. element.Centered
-				? [UiEventHandler.OnAsync(UiComponentEvents.DoublePress, cancellationToken => Move(model, element, level, DeviceActions.Center, cancellationToken))]
+				? [UiEventHandler.On(UiComponentEvents.DoublePress, () => model.Drags.Change(hooks, DeviceActions.Center / 127.0))]
 				: Array.Empty<UiEventHandler>(),
 		],
 	};
 
-	private static Task Slide(MixerModel model, DeviceElement element, UiState<double> level, UiEventData data, CancellationToken cancellationToken) =>
-		data.Raw is { ValueKind: System.Text.Json.JsonValueKind.Number } raw
-			? Move(model, element, level, (int)Math.Round(Math.Clamp(raw.GetDouble(), 0, 1) * 127), cancellationToken)
-			: Task.CompletedTask;
-
-	// The knob goes where the value is: to the center when a centered slider is moved near it.
-	private static Task Move(MixerModel model, DeviceElement element, UiState<double> level, int value, CancellationToken cancellationToken)
+	private static UiDial Knob(DeviceElement element, UiState<double> level, FaderHooks<string> hooks, double s, MixerModel model) => new()
 	{
-		value = DeviceActions.Snap(element, value);
-		level.Set(value / 127.0);
-		return model.Actions.SlideAsync(element, value, cancellationToken);
+		Key = "dl",
+		Fill = true,
+		Level = UiValue.From(() => level.Value),
+		Step = 1.0 / 127,
+		LevelColor = element.Centered ? Transparent : UiValue.From(() => model.Powered ? element.Color ?? DefaultAccent : DarkLevel),
+		Thickness = B(s, FaderThickness),
+		Events =
+		[
+			UiEventHandler.On(UiComponentEvents.Adjust, data => model.Drags.Adjust(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.Change, data => model.Drags.Change(hooks, data)),
+			UiEventHandler.On(UiComponentEvents.DragEnd, () => model.Drags.DragEnd(hooks)),
+		],
+	};
+
+	private static FaderHooks<string> Hooks(MixerModel model, DeviceElement element, bool vertical, UiState<double> level, UiState<int> shown)
+	{
+		var variableId = DeviceActions.SliderVariableId(element);
+		return new FaderHooks<string>(
+			element.Id,
+			vertical,
+			127,
+			value => DeviceActions.Snap(element, value),
+			level.Peek,
+			value => model.Actions.SlideAsync(element, value, CancellationToken.None),
+			value => model.Actions.SlideAsync(element, (int)Math.Round(value * 127), CancellationToken.None),
+			_ => model.Actions.Hold(variableId),
+			final =>
+			{
+				var value = DeviceActions.Snap(element, (int)Math.Round(final * 127));
+				model.Pacer.Set(level, value / 127.0);
+				model.Pacer.Set(shown, value);
+			});
 	}
 
 	// A centered slider reads as a pan: L100 to C to R100, as Cubase shows it.

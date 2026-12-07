@@ -1,17 +1,19 @@
 using MacroDeck.Localization;
 using MacroDeck.Sdk;
 using MacroDeck.Sdk.Actions;
-using MIDIRouter.Routing;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class SendControlChangeAction(MidiRouter router) : IActionDefinition
+internal sealed class SendControlChangeAction(MidiTargets targets) : IActionDefinition
 {
 	private const string ChannelParameter = "channel";
 	private const string ControllerParameter = "controller";
 	private const string ValueParameter = "value";
 
-	internal MidiRouter Router { get; } = router;
+	// Lazy:
+	private readonly Lazy<IReadOnlyList<ActionParameter>> _parameters = new(() => MidiTargets.WithPort(BaseParameters));
+
+	internal MidiTargets Targets { get; } = targets;
 
 	public string Id => "send-cc";
 
@@ -19,7 +21,9 @@ internal sealed class SendControlChangeAction(MidiRouter router) : IActionDefini
 
 	public LocalizedText Description => Strings.Actions.SendCc.Description();
 
-	public IReadOnlyList<ActionParameter> Parameters { get; } =
+	public IReadOnlyList<ActionParameter> Parameters => _parameters.Value;
+
+	private static IReadOnlyList<ActionParameter> BaseParameters =>
 	[
 		ActionParameter.Number(
 			ChannelParameter,
@@ -50,13 +54,18 @@ internal sealed class SendControlChangeAction(MidiRouter router) : IActionDefini
 
 	private sealed class Executor(SendControlChangeAction action) : IActionExecutor
 	{
-		public Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
+		public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
 		{
-			action.Router.SendControlChange(
+			if (await action.Targets.ResolveAsync(context.Parameters).ConfigureAwait(false) is not { } output)
+			{
+				return MidiTargets.DeviceOff();
+			}
+
+			output.SendControlChange(
 				ActionParameters.ReadNumber(context.Parameters, ChannelParameter, 1, 16, 1),
 				ActionParameters.ReadNumber(context.Parameters, ControllerParameter, 0, 127, 7),
 				ActionParameters.ReadNumber(context.Parameters, ValueParameter, 0, 127, 127));
-			return Task.FromResult(ActionResult.Success());
+			return ActionResult.Success();
 		}
 	}
 }
