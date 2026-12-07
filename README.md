@@ -139,6 +139,14 @@ You can also export your Virtual Device as a MIDI controller mapping for the fol
 
 [Demo](https://www.youtube.com/watch?v=PphNqz_r4Is)
 
+## MCU (Mackie Control)
+
+The **MCU** folder turns Macro Deck into a **Mackie Control** surface.
+
+<img width="1000" alt="Screenshot 2026-12-05 184138" src="https://github.com/user-attachments/assets/523eb7e8-1e55-44be-9a12-0d68c5916f03" />
+
+[More details and configuration](https://github.com/Sarti2004/MIDI-Router/blob/main/mcu_folder.md)
+
 ## Subscription API for other plugins
 
 See [API documentation](API.md).
