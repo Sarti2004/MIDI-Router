@@ -4,14 +4,25 @@ internal enum DeckExportTarget
 {
 	Cubase,
 	Ableton,
+	Camelot,
+	VirtualDj,
 }
 
-internal sealed record DeckExportResult(string Apps, string? FallbackFolder);
+internal sealed record DeckExportResult(string Apps, string? FallbackFolder)
+{
+	// Camelot: the labels of the controls given a Camelot action; with none, the profile is exported empty.
+	public IReadOnlyList<string> Assigned { get; init; } = [];
+}
 
 internal static class DeckExport
 {
-	public static Task<DeckExportResult> ExportAsync(VirtualDevice device, DeckExportTarget target, CancellationToken cancellationToken) =>
-		target == DeckExportTarget.Ableton ? ExportAbletonAsync(device, cancellationToken) : ExportCubaseAsync(device, cancellationToken);
+	public static Task<DeckExportResult> ExportAsync(VirtualDevice device, DeckExportTarget target, CancellationToken cancellationToken) => target switch
+	{
+		DeckExportTarget.Ableton => ExportAbletonAsync(device, cancellationToken),
+		DeckExportTarget.Camelot => ExportCamelotAsync(device, cancellationToken),
+		DeckExportTarget.VirtualDj => ExportVirtualDjAsync(device, cancellationToken),
+		_ => ExportCubaseAsync(device, cancellationToken),
+	};
 
 	private static string FallbackFolder(string name) => OperatingSystem.IsMacOS()
 		? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "MIDI Router", name)
@@ -56,6 +67,39 @@ internal static class DeckExport
 		return new DeckExportResult(fallback is null ? "Ableton Live" : string.Empty, fallback);
 	}
 
+	private static async Task<DeckExportResult> ExportCamelotAsync(VirtualDevice device, CancellationToken cancellationToken)
+	{
+		var userFolder = CamelotProfile.UserFolder();
+		var fallback = userFolder is null ? FallbackFolder("Camelot export") : null;
+		var target = userFolder ?? fallback!;
+
+		var path = Path.Combine(target, CamelotProfile.FileName(device));
+		RemoveOther(target, path, file => CamelotProfile.IsGenerated(file, device));
+		Directory.CreateDirectory(target);
+		await File.WriteAllTextAsync(path, CamelotProfile.Generate(device), cancellationToken).ConfigureAwait(false);
+
+		return new DeckExportResult(fallback is null ? "Camelot" : string.Empty, fallback) { Assigned = CamelotProfile.AssignedLabels(device) };
+	}
+
+	private static async Task<DeckExportResult> ExportVirtualDjAsync(VirtualDevice device, CancellationToken cancellationToken)
+	{
+		var devicesFolder = VirtualDjDefinition.DevicesFolder();
+		var fallback = devicesFolder is null ? FallbackFolder("VirtualDJ export") : null;
+		var target = devicesFolder ?? fallback!;
+
+		var path = Path.Combine(target, VirtualDjDefinition.FileName(device));
+		RemoveOther(target, path, file => VirtualDjDefinition.IsGenerated(file, device));
+		Directory.CreateDirectory(target);
+		await File.WriteAllTextAsync(path, VirtualDjDefinition.Generate(device), cancellationToken).ConfigureAwait(false);
+
+		if (File.Exists(VirtualDjDefinition.PicturePath))
+		{
+			File.Copy(VirtualDjDefinition.PicturePath, Path.ChangeExtension(path, ".png"), overwrite: true);
+		}
+
+		return new DeckExportResult(fallback is null ? "VirtualDJ" : string.Empty, fallback);
+	}
+
 	private static void RemoveOtherCubaseScripts(string vendorFolder, string keep)
 	{
 		if (!Directory.Exists(vendorFolder))
@@ -87,6 +131,23 @@ internal static class DeckExport
 			if (!SameFolder(folder, keep) && AbletonScript.IsGenerated(folder))
 			{
 				Directory.Delete(folder, recursive: true);
+			}
+		}
+	}
+
+	private static void RemoveOther(string folder, string keep, Func<string, bool> isGenerated)
+	{
+		if (!Directory.Exists(folder))
+		{
+			return;
+		}
+
+		foreach (var file in Directory.GetFiles(folder, "*.xml"))
+		{
+			if (!SameFolder(file, keep) && isGenerated(file))
+			{
+				File.Delete(file);
+				File.Delete(Path.ChangeExtension(file, ".png"));
 			}
 		}
 	}

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml.Linq;
 
 namespace MIDIRouter.Deck;
 
@@ -51,4 +52,15 @@ internal static class DawScript
 	public static string TitleHeaderHex() => string.Join(", ", TitleHeader.Select(b => $"0x{b:X2}"));
 
 	public static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+	// An XML comment can't hold "--".
+	public static XComment XmlComment(string text)
+	{
+		while (text.Contains("--", StringComparison.Ordinal))
+		{
+			text = text.Replace("--", "- -", StringComparison.Ordinal);
+		}
+
+		return new XComment($" {text} ");
+	}
 }

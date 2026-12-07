@@ -119,6 +119,8 @@ internal sealed class PluginIntegration :
 			new LearnCodeAction(router, () => _context?.NotificationService),
 			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Cubase),
 			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Ableton),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Camelot),
+			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.VirtualDj),
 		];
 		_actions = _staticActions;
 		_deviceActions = new DeviceActions(_staticActions, _device, _port);

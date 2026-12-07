@@ -18,12 +18,29 @@ internal sealed class ExportDeviceAction(DeviceStore store, Func<INotificationSe
 
 	internal DeckExportTarget Target { get; } = target;
 
-	public string Id => Target == DeckExportTarget.Ableton ? "export-ableton" : "export-cubase";
+	public string Id => Target switch
+	{
+		DeckExportTarget.Ableton => "export-ableton",
+		DeckExportTarget.Camelot => "export-camelot",
+		DeckExportTarget.VirtualDj => "export-virtualdj",
+		_ => "export-cubase",
+	};
 
-	public LocalizedText Name => Target == DeckExportTarget.Ableton ? Strings.Actions.ExportAbleton.Name() : Strings.Actions.ExportCubase.Name();
+	public LocalizedText Name => Target switch
+	{
+		DeckExportTarget.Ableton => Strings.Actions.ExportAbleton.Name(),
+		DeckExportTarget.Camelot => Strings.Actions.ExportCamelot.Name(),
+		DeckExportTarget.VirtualDj => Strings.Actions.ExportVirtualDj.Name(),
+		_ => Strings.Actions.ExportCubase.Name(),
+	};
 
-	public LocalizedText Description =>
-		Target == DeckExportTarget.Ableton ? Strings.Actions.ExportAbleton.Description() : Strings.Actions.ExportCubase.Description();
+	public LocalizedText Description => Target switch
+	{
+		DeckExportTarget.Ableton => Strings.Actions.ExportAbleton.Description(),
+		DeckExportTarget.Camelot => Strings.Actions.ExportCamelot.Description(),
+		DeckExportTarget.VirtualDj => Strings.Actions.ExportVirtualDj.Description(),
+		_ => Strings.Actions.ExportCubase.Description(),
+	};
 
 	public IReadOnlyList<ActionParameter> Parameters { get; } = [];
 
@@ -54,8 +71,15 @@ internal sealed class ExportDeviceAction(DeviceStore store, Func<INotificationSe
 				return ActionResult.Failed("write-failed", failed);
 			}
 
+			var assigned = string.Join(", ", result.Assigned);
 			var (title, detail) = (action.Target, result.FallbackFolder) switch
 			{
+				(DeckExportTarget.Camelot, { } fallback) => (Strings.Actions.ExportCamelot.ExportedToFolder(), Strings.Actions.ExportCamelot.ExportedToFolderDetail(fallback)),
+				(DeckExportTarget.Camelot, null) => (Strings.Actions.ExportCamelot.Exported(), result.Assigned.Count == 0
+					? Strings.Actions.ExportCamelot.ExportedEmptyDetail()
+					: Strings.Actions.ExportCamelot.ExportedDetail(assigned)),
+				(DeckExportTarget.VirtualDj, { } fallback) => (Strings.Actions.ExportVirtualDj.ExportedToFolder(), Strings.Actions.ExportVirtualDj.ExportedToFolderDetail(fallback)),
+				(DeckExportTarget.VirtualDj, null) => (Strings.Actions.ExportVirtualDj.Exported(), Strings.Actions.ExportVirtualDj.ExportedDetail()),
 				(DeckExportTarget.Ableton, { } fallback) => (Strings.Actions.ExportAbleton.ExportedToFolder(), Strings.Actions.ExportAbleton.ExportedToFolderDetail(fallback)),
 				(DeckExportTarget.Ableton, null) => (Strings.Actions.ExportAbleton.Exported(), Strings.Actions.ExportAbleton.ExportedDetail()),
 				(_, { } fallback) => (Strings.Actions.ExportCubase.ExportedToFolder(), Strings.Actions.ExportCubase.ExportedToFolderDetail(fallback)),

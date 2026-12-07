@@ -8,7 +8,7 @@ A Macro Deck 3 plugin that routes input from MIDI keyboards and controllers to m
 
 Built mainly for [DoriDeck](https://github.com/Sarti2004/DoriDeck), but can be used as a standalone MD controller and any other MD plugin can subscribe.
 
-**Also included:** a [Virtual MIDI Device](virtual_midi_device.md), a controller of buttons and faders in Macro Deck that you map in any music app, with values sent back. One-click setup for Cubase and Ableton Live.
+**Also included:** a [Virtual MIDI Device](https://github.com/Sarti2004/MIDI-Router/blob/main/virtual_midi_device.md), a controller of buttons and faders in Macro Deck that you map in any music app, with values sent back. One-click setup for Cubase, Ableton Live, VirtualDJ.
 
 ```
 keyboard ──► MIDI Router ──► virtual / loopback port ──► App(Dorico, etc.)
@@ -121,17 +121,21 @@ This is particularly useful on Windows, where many MIDI drivers allow only one a
 - Learn MIDI code
 - Export to Cubase
 - Export to Ableton Live
+- Export to Camelot
+- Export to VirtualDJ
 - Virtual MIDI Device on/off
 
 ## Virtual Device (beta)
 
 The Virtual Device is a customizable mixer of buttons and sliders in Macro Deck that works like a hardware MIDI controller. It creates its own midi ports and your DAW recognizes these ports just like those of a physical MIDI controller.
+You can also export your Virtual Device as a MIDI controller mapping for the following applications:
+- Cubase / Nuendo (MIDI Remote)
+- Ableton Live
+- Audio Modeling Camelot
+- VirtualDJ
 
-You can also export the device to Cubase / Nuendo as a MIDI Remote script, preserving its layout and MIDI assignments. This allows you to map controls using Cubase's Mapping Assistant. 
 
-Ableton Live also supports Remote Script integration, providing access to the selected device's parameters, as well as real-time tracking of track and device names.
-
-[More details and configuration](virtual_midi_device.md)
+[More details and configuration](https://github.com/Sarti2004/MIDI-Router/blob/main/virtual_midi_device.md)
 
 [Demo](https://www.youtube.com/watch?v=PphNqz_r4Is)
 

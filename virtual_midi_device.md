@@ -4,6 +4,8 @@ The **Virtual Device** is a customizable mixer of buttons and sliders in Macro D
 
 You can also export the device to **Cubase / Nuendo** as a MIDI Remote script, preserving its layout and MIDI assignments. This allows you to map controls using Cubase's Mapping Assistant. 
 It can also be exported to **Ableton Live** as a Remote Script, which adds the selected device's parameters and track and device names; map the other controls with Live's MIDI Map Mode.
+For **Camelot** (Audio Modeling), it exports a Remote Control profile: controls labelled after a Camelot action drive that action.
+For **VirtualDJ**, it exports a controller definition, so its controls show up by name in VirtualDJ's Controllers settings.
 <img width="1493" height="968" alt="Screenshot 2026-11-18 at 14 53 09" src="https://github.com/user-attachments/assets/f8d90918-dd44-431e-b781-a829790eaaad" />
 
 ## Creating a Virtual Device
@@ -112,3 +114,37 @@ Each device uses a loopback MIDI port pair:
 - In Live's MIDI settings, leave the `Router: <device name>` ports unchecked: they are MIDI Router's side of the device. 
 - `midi_router_track_name` and `midi_router_plugin_name` show the selected track and the selected device.
 - The script only depends on the device's name: export again (and restart Live) only after renaming the Virtual Device.
+
+## Exporting to Camelot
+
+Camelot's Global Remote Control has a fixed list of actions (next song, panic, play, levels…). The export assigns them by the controls' labels.
+
+1. **Label the controls** after Camelot actions:
+   - **Buttons:** Next Song, Previous Song, Next Scene, Previous Scene, Next View, Previous View, Page Up, Page Down, Advance, Reverse, Panic, Tap Tempo, Stop, Next Marker, Previous Marker, Next Scene Marker, Previous Scene Marker, Next Event, Previous Event, Go To Marker 1–15 (or Marker 1–15), Transpose Up, Transpose Down.
+   - **On/off buttons** (each press toggles): Play, Main Out Mute, Mute Song Layers, Mute Backing Tracks, Scene Layer 1–16 Mute, Song Rack 1–16 Mute, Setlist Rack 1–16 Mute, Backing Track 1–16 Mute.
+   - **Faders and knobs:** Main Out Level, Song Level, Scene Level, Backing Tracks Level, Metronome Level, Master Compressor, Master EQ Low / Mid / High, Master Delay, Master Reverb, Scene Layer 1–16 Level, Song Rack 1–16 Level, Setlist Rack 1–16 Level, Backing Track 1–16 Level.
+
+   Controls with other labels, and buttons sending a program change, are left out: map them inside Camelot songs with MIDI Learn as usual. 
+
+2. Click **Export to Camelot** on the Virtual Device tab, or use the **Export to Camelot** action.
+
+   The profile is saved as `MIDIRouter_<device name>.xml` to Camelot's `InputControllers/User` folder (`~/Library/Audio Modeling/Camelot` on macOS, `%APPDATA%\Audio Modeling\Camelot` on Windows). 
+
+3. **Restart Camelot** and select the device's profile on the **Remote Control** page. It listens on the device's port.
+
+**Notes:**
+- Export again after changing labels or MIDI assignments. Changes made to the profile in Camelot are overwritten by the next export.
+
+## Exporting to VirtualDJ
+
+1. Click **Export to VirtualDJ** on the Virtual Device tab, or use the **Export to VirtualDJ** action.
+
+   The definition is saved as `MIDIRouter_<device name>.xml` to the `Devices` folder of VirtualDJ's home folder: `~/Library/Application Support/VirtualDJ` 
+
+2. **Restart VirtualDJ.** It recognizes the device by its MIDI port.
+
+3. In **Settings → Controllers**, select the device and **map your controls** using Key field: select a control, then type its action (e.g. `play_pause`, `volume`). Each control is a key named after its label, e.g. a button labelled "Play" is `PLAY`.
+
+**Notes:**
+- Your mapping is stored by VirtualDJ and survives exporting again and renaming the device. Renaming a control changes its key, so map that control again.
+- Buttons sending a program change aren't exported.

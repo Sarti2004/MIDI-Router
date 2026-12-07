@@ -88,6 +88,9 @@ internal sealed class DeviceActions
 		};
 	}
 
+	// What a CC button sends on press; it sends 0 on release.
+	public static int PressValue(DeviceElement element) => Number(element.Parameters, ValueParameter, 0, 127, 127);
+
 	public Dictionary<string, object?> Defaults(string actionId, int channel, int number)
 	{
 		var parameters = ById.TryGetValue(actionId, out var action)
@@ -121,7 +124,7 @@ internal sealed class DeviceActions
 				_port.SendNoteOn(binding.Channel, binding.Number, Number(element.Parameters, VelocityParameter, 1, 127, 100));
 				break;
 			case MidiMessageKind.ControlChange:
-				_port.SendControlChange(binding.Channel, binding.Number, Number(element.Parameters, ValueParameter, 0, 127, 127));
+				_port.SendControlChange(binding.Channel, binding.Number, PressValue(element));
 				break;
 			default:
 				_port.SendProgramChange(binding.Channel, binding.Number);

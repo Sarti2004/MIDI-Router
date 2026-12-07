@@ -271,6 +271,45 @@
   <data name="Actions.ExportAbleton.ExportedToFolderDetail" xml:space="preserve">
     <value>Copy the MIDIRouter folder from {folder} into the Remote Scripts folder of your Ableton User Library, then restart Live.</value>
   </data>
+  <data name="Actions.ExportCamelot.Name" xml:space="preserve">
+    <value>Export to Camelot</value>
+  </data>
+  <data name="Actions.ExportCamelot.Description" xml:space="preserve">
+    <value>Writes the virtual device as a Camelot Remote Control profile.</value>
+  </data>
+  <data name="Actions.ExportCamelot.Exported" xml:space="preserve">
+    <value>Exported to Camelot</value>
+  </data>
+  <data name="Actions.ExportCamelot.ExportedDetail" xml:space="preserve">
+    <value>Assigned: {controls}. Restart Camelot, then select the device's profile on the Remote Control page.</value>
+  </data>
+  <data name="Actions.ExportCamelot.ExportedToFolder" xml:space="preserve">
+    <value>Exported, but no Camelot was found</value>
+  </data>
+  <data name="Actions.ExportCamelot.ExportedToFolderDetail" xml:space="preserve">
+    <value>In Camelot, choose Add Remote Control → Import an External Controller and pick the MIDIRouter file in {folder}.</value>
+  </data>
+  <data name="Actions.ExportCamelot.ExportedEmptyDetail" xml:space="preserve">
+    <value>No control is labelled after a Camelot action, so the profile is empty. Restart Camelot, select the device's profile on the Remote Control page and assign actions with Learn.</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.Name" xml:space="preserve">
+    <value>Export to VirtualDJ</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.Description" xml:space="preserve">
+    <value>Writes the virtual device as a VirtualDJ controller definition, to map in VirtualDJ's Controllers settings.</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.Exported" xml:space="preserve">
+    <value>Exported to VirtualDJ</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.ExportedDetail" xml:space="preserve">
+    <value>Restart VirtualDJ, then select the device in Settings → Controllers and map its controls with Key Learn.</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.ExportedToFolder" xml:space="preserve">
+    <value>Exported, but no VirtualDJ was found</value>
+  </data>
+  <data name="Actions.ExportVirtualDj.ExportedToFolderDetail" xml:space="preserve">
+    <value>Copy the MIDIRouter file from {folder} into the Devices folder of your VirtualDJ home folder, then restart VirtualDJ.</value>
+  </data>
   <data name="Editor.Name" xml:space="preserve">
     <value>Name</value>
   </data>
@@ -340,6 +379,12 @@
   <data name="Editor.ExportAbleton" xml:space="preserve">
     <value>Export to Ableton Live</value>
   </data>
+  <data name="Editor.ExportCamelot" xml:space="preserve">
+    <value>Export to Camelot</value>
+  </data>
+  <data name="Editor.ExportVirtualDj" xml:space="preserve">
+    <value>Export to VirtualDJ</value>
+  </data>
   <data name="Editor.Status.Hint" xml:space="preserve">
     <value>Choose an element above, then press an empty cell to place it, or press an element to select it.</value>
   </data>
@@ -363,6 +408,21 @@
   </data>
   <data name="Editor.Status.ExportedAbletonToFolder" xml:space="preserve">
     <value>Exported to {folder}. No Ableton User Library was found: copy the MIDIRouter folder into its Remote Scripts folder, then restart Live.</value>
+  </data>
+  <data name="Editor.Status.ExportedCamelot" xml:space="preserve">
+    <value>Exported to Camelot: {controls}. Restart Camelot, then select the device's profile on the Remote Control page. Controls are matched to Camelot actions by label.</value>
+  </data>
+  <data name="Editor.Status.ExportedCamelotToFolder" xml:space="preserve">
+    <value>Exported to {folder}. No Camelot was found: in Camelot, choose Add Remote Control → Import an External Controller and pick the MIDIRouter file.</value>
+  </data>
+  <data name="Editor.Status.ExportedCamelotEmpty" xml:space="preserve">
+    <value>Exported an empty profile to Camelot: no control is labelled after a Camelot action. Restart Camelot, select the device's profile on the Remote Control page and assign actions with Learn.</value>
+  </data>
+  <data name="Editor.Status.ExportedVirtualDj" xml:space="preserve">
+    <value>Exported to VirtualDJ. Restart VirtualDJ, select {device} in Settings → Controllers and map its controls with Key Learn.</value>
+  </data>
+  <data name="Editor.Status.ExportedVirtualDjToFolder" xml:space="preserve">
+    <value>Exported to {folder}. No VirtualDJ home folder was found: copy the MIDIRouter file into its Devices folder, then restart VirtualDJ.</value>
   </data>
   <data name="Editor.Status.ExportFailed" xml:space="preserve">
     <value>Export failed: {error}</value>

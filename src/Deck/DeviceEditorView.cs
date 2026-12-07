@@ -81,6 +81,8 @@ internal sealed class DeviceEditorView : IDisposable
 				[
 					ExportButton("export", Strings.Editor.Export(), DeckExportTarget.Cubase),
 					ExportButton("export-ableton", Strings.Editor.ExportAbleton(), DeckExportTarget.Ableton),
+					ExportButton("export-camelot", Strings.Editor.ExportCamelot(), DeckExportTarget.Camelot),
+					ExportButton("export-virtualdj", Strings.Editor.ExportVirtualDj(), DeckExportTarget.VirtualDj),
 				],
 			},
 		],
@@ -515,8 +517,14 @@ internal sealed class DeviceEditorView : IDisposable
 		try
 		{
 			var result = await DeckExport.ExportAsync(_store.Device, target, CancellationToken.None).ConfigureAwait(false);
+			var assigned = string.Join(", ", result.Assigned);
 			Status((target, result.FallbackFolder) switch
 			{
+				(DeckExportTarget.Camelot, { } folder) => Strings.Editor.Status.ExportedCamelotToFolder(folder),
+				(DeckExportTarget.Camelot, null) when result.Assigned.Count == 0 => Strings.Editor.Status.ExportedCamelotEmpty(),
+				(DeckExportTarget.Camelot, null) => Strings.Editor.Status.ExportedCamelot(assigned),
+				(DeckExportTarget.VirtualDj, { } folder) => Strings.Editor.Status.ExportedVirtualDjToFolder(folder),
+				(DeckExportTarget.VirtualDj, null) => Strings.Editor.Status.ExportedVirtualDj(_store.Device.Name),
 				(DeckExportTarget.Ableton, { } folder) => Strings.Editor.Status.ExportedAbletonToFolder(folder),
 				(DeckExportTarget.Ableton, null) => Strings.Editor.Status.ExportedAbleton(_store.Device.FocusedChannel.ToString(CultureInfo.InvariantCulture)),
 				(_, { } folder) => Strings.Editor.Status.ExportedToFolder(folder),
