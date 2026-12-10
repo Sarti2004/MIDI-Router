@@ -11,8 +11,10 @@ using MacroDeck.Sdk.Notifications;
 using MacroDeck.Sdk.FolderViews;
 using MacroDeck.Sdk.Ui;
 using MacroDeck.Sdk.Variables;
+using MacroDeck.Sdk.Widgets;
 using MacroDeck.Ui.Model.Surfaces;
 using MacroDeck.Ui.Runtime;
+using MacroDeck.Ui.Widgets;
 using MIDIRouter.Actions;
 using MIDIRouter.Deck;
 using MIDIRouter.Integration;
@@ -29,6 +31,7 @@ internal sealed class PluginIntegration :
 	IUiConfigFlowProvider,
 	IIntegrationIssueProvider,
 	IFolderViewProvider,
+	IWidgetTypeProvider,
 	IUiProvider,
 	IDisposable
 {
@@ -220,6 +223,7 @@ internal sealed class PluginIntegration :
 		_context = null;
 
 		// The ports go with the plugin
+		_deviceActions.Pads.ReleaseAll();
 		return Task.WhenAll(_port.SwitchOffAsync(), _mcuPort.SwitchOffAsync());
 	}
 
@@ -268,10 +272,26 @@ internal sealed class PluginIntegration :
 		_qualifiedMcuViewId = mcu.FolderViewId;
 	}
 
+	private string? _qualifiedSliderId;
+	private string? _qualifiedXyPadId;
+
+	public IReadOnlyList<WidgetTypeDescriptor> GetWidgetTypes() => [SliderWidget.Descriptor, XyPadWidget.Descriptor];
+
+	public async Task InitializeAsync(IWidgetTypeProviderContext context, CancellationToken cancellationToken = default)
+	{
+		var slider = await context.RegisterWidgetTypeAsync(SliderWidget.Descriptor, cancellationToken).ConfigureAwait(false);
+		_qualifiedSliderId = slider.WidgetTypeId;
+		var pad = await context.RegisterWidgetTypeAsync(XyPadWidget.Descriptor, cancellationToken).ConfigureAwait(false);
+		_qualifiedXyPadId = pad.WidgetTypeId;
+	}
+
+	// The widget's settings page comes on the config surface, which the config flow already declares.
 	public IReadOnlyList<UiSurfaceDeclaration> Surfaces { get; } =
 	[
 		new UiSurfaceDeclaration { Kind = UiSurfaceKinds.Page, SessionMode = UiSessionModes.Exclusive },
 		new UiSurfaceDeclaration { Kind = UiSurfaceKinds.Folder, SessionMode = UiSessionModes.Shared },
+		new UiSurfaceDeclaration { Kind = UiSurfaceKinds.Widget, SessionMode = UiSessionModes.Exclusive },
+		new UiSurfaceDeclaration { Kind = UiSurfaceKinds.Preview, SessionMode = UiSessionModes.Exclusive },
 	];
 
 	public IReadOnlyList<UiPageDeclaration> Pages { get; } =
@@ -333,6 +353,25 @@ internal sealed class PluginIntegration :
 				}
 			}
 
+			void OnPad(string elementId)
+			{
+				if (_device.Device.Elements.FirstOrDefault(element => element.Id == elementId) is not { } pad)
+				{
+					return;
+				}
+
+				var (x, y, touched) = _deviceActions.Pads.Position(pad);
+				if (mixer.PadPositions.TryGetValue(elementId, out var position))
+				{
+					pacer.Set(position, (x, y));
+				}
+
+				if (mixer.Lit.TryGetValue(elementId, out var lit))
+				{
+					pacer.Set(lit, touched);
+				}
+			}
+
 			var view = new UiView(surface, MixerView.Folder(mixer));
 			pacer.Attach(view);
 			_device.Changed += OnChanged;
@@ -341,8 +380,10 @@ internal sealed class PluginIntegration :
 			_deviceActions.SliderMoved += OnSlider;
 			_deviceActions.LedChanged += OnLed;
 			_deviceActions.TitleChanged += OnTitle;
+			_deviceActions.Pads.Changed += OnPad;
 			return Task.FromResult<IUiSession?>(new ViewSession(view, () =>
 			{
+				mixer.Touches.Dispose();
 				foreach (var element in _device.Device.Elements.Where(element => mixer.Lit.TryGetValue(element.Id, out var held) && held.Peek()))
 				{
 					_deviceActions.Release(element);
@@ -354,6 +395,7 @@ internal sealed class PluginIntegration :
 				_deviceActions.SliderMoved -= OnSlider;
 				_deviceActions.LedChanged -= OnLed;
 				_deviceActions.TitleChanged -= OnTitle;
+				_deviceActions.Pads.Changed -= OnPad;
 				mixer.Drags.Dispose();
 				pacer.Dispose();
 			}));
@@ -366,7 +408,91 @@ internal sealed class PluginIntegration :
 			return Task.FromResult<IUiSession?>(CreateMcuSession(surface));
 		}
 
+		if (SliderWidget.IsConfigurationFor(surface, _qualifiedSliderId))
+		{
+			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, SliderWidget.Config(UiWidgetSurface.Data(surface))), () => { }));
+		}
+
+		if (SliderWidget.IsFor(surface, _qualifiedSliderId))
+		{
+			var settings = SliderSettings.From(UiWidgetSurface.Data(surface));
+			return Task.FromResult<IUiSession?>(surface.Kind == UiSurfaceKinds.Preview
+				? new ViewSession(new UiView(surface, SliderWidget.Preview(settings, surface)), () => { })
+				: CreateSliderSession(surface, settings));
+		}
+
+		if (XyPadWidget.IsConfigurationFor(surface, _qualifiedXyPadId))
+		{
+			return Task.FromResult<IUiSession?>(new ViewSession(new UiView(surface, XyPadWidget.Config(UiWidgetSurface.Data(surface))), () => { }));
+		}
+
+		if (XyPadWidget.IsFor(surface, _qualifiedXyPadId))
+		{
+			var settings = XyPadWidgetSettings.From(UiWidgetSurface.Data(surface));
+			return Task.FromResult<IUiSession?>(surface.Kind == UiSurfaceKinds.Preview
+				? new ViewSession(new UiView(surface, XyPadWidget.Preview(settings, _mixerArt, surface)), () => { })
+				: CreateXyPadSession(surface, settings));
+		}
+
 		return Task.FromResult<IUiSession?>(null);
+	}
+
+	private ViewSession CreateXyPadSession(MacroDeck.Ui.Model.Surfaces.UiSurface surface, XyPadWidgetSettings settings)
+	{
+		var widgetId = UiWidgetSurface.WidgetId(surface) ?? Guid.NewGuid();
+		var element = settings.Element("widget-" + widgetId.ToString("N", CultureInfo.InvariantCulture));
+		var pads = _deviceActions.Pads;
+		var pacer = new ViewPacer(_logger);
+		var model = new XyPadWidgetModel(element, pads, pacer, _port.State == DevicePortState.On, () => _port.State == DevicePortState.On, OfferPowerOn);
+		void OnPower() => pacer.Set(model.Powered, _port.State == DevicePortState.On);
+		void OnReceived(DeviceMessage message) => pads.Follow(element, message);
+		void OnPad(string elementId)
+		{
+			if (elementId == element.Id)
+			{
+				model.Refresh();
+			}
+		}
+
+		_port.StateChanged += OnPower;
+		_port.Received += OnReceived;
+		pads.Changed += OnPad;
+		var view = new UiView(surface, XyPadWidget.Face(model, settings, _mixerArt, surface));
+		pacer.Attach(view);
+		return new ViewSession(view, () =>
+		{
+			_port.StateChanged -= OnPower;
+			_port.Received -= OnReceived;
+			pads.Changed -= OnPad;
+			model.Touches.Dispose();
+			pacer.Dispose();
+		});
+	}
+
+	private ViewSession CreateSliderSession(MacroDeck.Ui.Model.Surfaces.UiSurface surface, SliderSettings settings)
+	{
+		var pacer = new ViewPacer(_logger);
+		var model = new SliderWidgetModel(settings, _daw, _port, pacer, _faders, OfferPowerOn);
+		void OnPower() => pacer.Set(model.Powered, _port.State == DevicePortState.On);
+		void OnControl(int channel, int controller, int value)
+		{
+			if (channel == settings.Channel && controller == settings.Controller)
+			{
+				model.Follow(value);
+			}
+		}
+
+		_port.StateChanged += OnPower;
+		_daw.ControlChanged += OnControl;
+		var view = new UiView(surface, SliderWidget.Face(model, surface));
+		pacer.Attach(view);
+		return new ViewSession(view, () =>
+		{
+			_port.StateChanged -= OnPower;
+			_daw.ControlChanged -= OnControl;
+			model.Drags.Dispose();
+			pacer.Dispose();
+		});
 	}
 
 	private ViewSession CreateMcuSession(MacroDeck.Ui.Model.Surfaces.UiSurface surface)
@@ -605,6 +731,8 @@ internal sealed class PluginIntegration :
 		}
 		else
 		{
+			// Touch off while the port can still send it.
+			_deviceActions.Pads.ReleaseAll();
 			await _port.SwitchOffAsync().ConfigureAwait(false);
 		}
 /* 
@@ -736,7 +864,9 @@ internal sealed class PluginIntegration :
 					await File.ReadAllBytesAsync(Path.Combine(MixerArt.Folder, file)).ConfigureAwait(false),
 					mediaType).ConfigureAwait(false);
 
-			return new MixerArt(await Register("brushed-metal.jpg", "image/jpeg").ConfigureAwait(false));
+			return new MixerArt(
+				await Register("brushed-metal.jpg", "image/jpeg").ConfigureAwait(false),
+				await Register("xy-dot.png", "image/png").ConfigureAwait(false));
 		}
 		catch (Exception ex) when (ex is UiResourceException or IOException or UnauthorizedAccessException)
 		{

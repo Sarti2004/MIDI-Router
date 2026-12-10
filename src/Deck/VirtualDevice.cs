@@ -12,6 +12,7 @@ internal enum DeviceElementKind
 	VerticalSlider,
 	HorizontalSlider,
 	Dial,
+	XyPad,
 }
 
 internal sealed record DeviceElement(
@@ -80,8 +81,8 @@ internal sealed record VirtualDevice(string Name, int Columns, int Rows, IReadOn
 	// Not shown in the editor: the channel the exported scripts use for CC 112-119 (see DawScript).
 	public int FocusedChannel { get; init; } = DawScript.FocusedChannel;
 
-	public bool UsesFocusedCcs(int channel) => Elements.Any(element => DeviceActions.Binding(element) is
-		{ Kind: MidiMessageKind.ControlChange } binding
+	public bool UsesFocusedCcs(int channel) => Elements.SelectMany(DeviceActions.Bindings).Any(binding =>
+		binding.Kind == MidiMessageKind.ControlChange
 		&& binding.Channel == channel
 		&& binding.Number is >= DawScript.FocusedFirstCc and < DawScript.FocusedFirstCc + DawScript.FocusedCount);
 
@@ -101,13 +102,8 @@ internal sealed record VirtualDevice(string Name, int Columns, int Rows, IReadOn
 	{
 		var seen = new Dictionary<MidiBinding, DeviceElement>();
 		var duplicates = new List<(DeviceElement, DeviceElement, MidiBinding)>();
-		foreach (var element in Elements)
+		foreach (var (element, binding) in Elements.SelectMany(element => DeviceActions.Bindings(element).Select(binding => (element, binding))))
 		{
-			if (DeviceActions.Binding(element) is not { } binding)
-			{
-				continue;
-			}
-
 			if (seen.TryGetValue(binding, out var twin))
 			{
 				duplicates.Add((element, twin, binding));

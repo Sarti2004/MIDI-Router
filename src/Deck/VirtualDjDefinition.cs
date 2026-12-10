@@ -72,6 +72,12 @@ internal static class VirtualDjDefinition
 		var keys = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var element in device.Elements)
 		{
+			if (element.Kind == DeviceElementKind.XyPad)
+			{
+				AddPad(root, element, keys);
+				continue;
+			}
+
 			var binding = DeviceActions.Binding(element);
 			root.Add(XmlComment(Invariant($"{element.Label}: {binding?.ToString() ?? element.ActionId}")));
 
@@ -120,9 +126,41 @@ internal static class VirtualDjDefinition
 		return document.Declaration + Environment.NewLine + document;
 	}
 
-	private static string UniqueKey(DeviceElement element, HashSet<string> keys)
+	private static void AddPad(XElement root, DeviceElement element, HashSet<string> keys)
 	{
-		var key = Key(element.Label, element.IsSlider ? element.Kind == DeviceElementKind.Dial ? "DIAL" : "SLIDER" : "BUTTON");
+		var pad = XyPadSettings.Of(element);
+		var key = Key(element.Label, "PAD");
+		var channel = new XAttribute("channel", pad.Channel - 1);
+		root.Add(XmlComment(Invariant($"{element.Label}: XY pad, {pad}")));
+		foreach (var (axis, controller) in new[] { ("X", pad.X), ("Y", pad.Y) })
+		{
+			var name = UniqueKey(key + "_" + axis, keys);
+			var slider = pad.Fine
+				? new XElement("slider", new XAttribute("cc", Hex(controller + XyPadSettings.FineOffset)), new XAttribute("ccmsb", Hex(controller)))
+				: new XElement("slider", new XAttribute("cc", Hex(controller)));
+			slider.Add(new XAttribute("name", name), channel, new XAttribute("ghost", "false"));
+			root.Add(
+				slider,
+				new XElement("bar", new XAttribute("cc", Hex(controller)), new XAttribute("min", Hex(0)), new XAttribute("max", Hex(127)),
+					new XAttribute("name", "LED_" + name), new XAttribute("default", name), channel));
+		}
+
+		if (pad.Touch is { } touch)
+		{
+			var name = UniqueKey(key + "_TOUCH", keys);
+			var cc = new XAttribute("cc", Hex(touch));
+			root.Add(
+				new XElement("button", cc, new XAttribute("name", name), channel, new XAttribute("value", Hex(127)), new XAttribute("off", Hex(0))),
+				new XElement("led", cc, new XAttribute("name", "LED_" + name), new XAttribute("default", name), channel,
+					new XAttribute("value", Hex(127)), new XAttribute("zero", Hex(0)), new XAttribute("sendstatic", "true")));
+		}
+	}
+
+	private static string UniqueKey(DeviceElement element, HashSet<string> keys) =>
+		UniqueKey(Key(element.Label, element.IsSlider ? element.Kind == DeviceElementKind.Dial ? "DIAL" : "SLIDER" : "BUTTON"), keys);
+
+	private static string UniqueKey(string key, HashSet<string> keys)
+	{
 		var unique = key;
 		for (var i = 2; !keys.Add(unique); i++)
 		{

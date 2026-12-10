@@ -64,6 +64,12 @@ internal static class CubaseScript
 
 		foreach (var (element, index) in device.Elements.Select((element, index) => (element, index)))
 		{
+			if (element.Kind == DeviceElementKind.XyPad)
+			{
+				AppendPad(js, element, Invariant($"control{index + 1}"));
+				continue;
+			}
+
 			var binding = DeviceActions.Binding(element);
 			js.AppendLine();
 			js.AppendLine(Invariant($"// {Quote(element.Label)}: {binding?.ToString() ?? element.ActionId}"));
@@ -201,6 +207,31 @@ internal static class CubaseScript
 		js.AppendLine("}");
 
 		return js.ToString();
+	}
+
+	private static void AppendPad(StringBuilder js, DeviceElement element, string name)
+	{
+		var pad = XyPadSettings.Of(element);
+		var (x, y, width) = (element.X * Cell, element.Y * Cell, element.Width * Cell);
+		var height = (element.Height * Cell) - (pad.Touch is null ? LabelHeight : 2 * LabelHeight);
+		var bind = pad.Fine ? "bindToControlChange14Bit" : "bindToControlChange";
+
+		js.AppendLine();
+		js.AppendLine(Invariant($"// {Quote(element.Label)}: XY pad, {pad}"));
+		js.AppendLine(Invariant($"var {name} = surface.makePadXY({x}, {y}, {width}, {height})"));
+		js.AppendLine(Invariant($"{name}.mX.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).{bind}({pad.Channel - 1}, {pad.X})"));
+		js.AppendLine(Invariant($"{name}.mY.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).{bind}({pad.Channel - 1}, {pad.Y})"));
+		js.AppendLine(Invariant(
+			$"page.setLabelFieldText(surface.makeLabelField({x}, {y + height}, {width}, {LabelHeight}).relateTo({name}), {Quote(element.Label)})"));
+		if (pad.Touch is { } touch)
+		{
+			var touchY = y + height + LabelHeight;
+			js.AppendLine(Invariant($"var {name}Touch = surface.makeButton({x}, {touchY}, {LabelHeight}, {LabelHeight})"));
+			js.AppendLine(Invariant(
+				$"{name}Touch.mSurfaceValue.mMidiBinding.setInputPort(midiInput).setOutputPort(midiOutput).bindToControlChange({pad.Channel - 1}, {touch})"));
+			js.AppendLine(Invariant(
+				$"page.setLabelFieldText(surface.makeLabelField({x + LabelHeight}, {touchY}, {width - LabelHeight}, {LabelHeight}).relateTo({name}Touch), {Quote(element.Label + " Touch")})"));
+		}
 	}
 
 	private static string Quote(string text) => JsonSerializer.Serialize(text);

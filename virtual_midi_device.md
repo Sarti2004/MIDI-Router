@@ -17,6 +17,7 @@ Open the **Virtual Device** tab on the **MIDI Router** page in Macro Deck.
    - **Small button** (half a cell; two per cell)
    - **Vertical slider**
    - **Horizontal slider**
+   - **XY pad**
 2. **Place or move elements:**
    - Click an empty cell to place the selected element type.
    - Click an existing element to select it.
@@ -26,6 +27,12 @@ Open the **Virtual Device** tab on the **MIDI Router** page in Macro Deck.
    - Choose an action: **Send MIDI note**, **Send MIDI CC**, or **Send program change**.
    - Configure the action's MIDI settings.
    - Sliders send MIDI CC messages based on their position. Enable **Centered (pan)** to use a slider as a pan control.
+   - XY pads send one CC for X and one for Y. Options:
+     - **Touch:** a touch CC, 127 while touched and 0 on release.
+     - **14-bit:** X and Y use CC 1–31 (not 6), with the fine value on CC + 32.
+     - **Return to center:** X and Y go back to the center on release.
+     
+     **Send X**, **Send Y** and **Send touch** send one message, for your app's MIDI learn.
 
 All changes are saved automatically.
 
@@ -88,6 +95,7 @@ Each device uses a loopback MIDI port pair:
 
 **Notes:** 
 - Export the script again whenever you modify the Virtual Device layout or MIDI assignments.
+- An XY pad's touch CC is a separate button, "<label> Touch".
 - Use `midi_router_track_name` and `midi_router_plugin_name` variables to track selected track's name and the name of the plugin 
 - Use channel 16, CC 112–119 for QC 
 
@@ -124,7 +132,7 @@ Camelot's Global Remote Control has a fixed list of actions (next song, panic, p
    - **On/off buttons** (each press toggles): Play, Main Out Mute, Mute Song Layers, Mute Backing Tracks, Scene Layer 1–16 Mute, Song Rack 1–16 Mute, Setlist Rack 1–16 Mute, Backing Track 1–16 Mute.
    - **Faders and knobs:** Main Out Level, Song Level, Scene Level, Backing Tracks Level, Metronome Level, Master Compressor, Master EQ Low / Mid / High, Master Delay, Master Reverb, Scene Layer 1–16 Level, Song Rack 1–16 Level, Setlist Rack 1–16 Level, Backing Track 1–16 Level.
 
-   Controls with other labels, and buttons sending a program change, are left out: map them inside Camelot songs with MIDI Learn as usual. 
+   Controls with other labels, XY pads, and buttons sending a program change, are left out: map them inside Camelot songs with MIDI Learn as usual. 
 
 2. Click **Export to Camelot** on the Virtual Device tab, or use the **Export to Camelot** action.
 
@@ -148,3 +156,4 @@ Camelot's Global Remote Control has a fixed list of actions (next song, panic, p
 **Notes:**
 - Your mapping is stored by VirtualDJ and survives exporting again and renaming the device. Renaming a control changes its key, so map that control again.
 - Buttons sending a program change aren't exported.
+- An XY pad is two sliders, `<LABEL>_X` and `<LABEL>_Y` (14-bit when the pad is), and a `<LABEL>_TOUCH` button.

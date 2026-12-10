@@ -44,6 +44,9 @@ internal sealed class DawVariables : IDisposable
 
 	public event Action? InUseChanged;
 
+	// A CC's value changed on the port, from the DAW or sent to it: channel, controller, value.
+	public event Action<int, int, int>? ControlChanged;
+
 	public bool InUse => !_watched.IsEmpty;
 
 	public static bool Owns(string localId) => localId.StartsWith(Prefix, StringComparison.Ordinal);
@@ -152,6 +155,17 @@ internal sealed class DawVariables : IDisposable
 		return VariableWriteResult.Applied();
 	}
 
+	public int ControlValue(int channel, int controller, int fallback = 0) =>
+		_values.TryGetValue(Id(new MidiBinding(MidiMessageKind.ControlChange, channel, controller)), out var value) ? value : fallback;
+
+	public void Hold(int channel, int controller)
+	{
+		if (_port.State == DevicePortState.On)
+		{
+			_touched[Id(new MidiBinding(MidiMessageKind.ControlChange, channel, controller))] = Environment.TickCount64;
+		}
+	}
+
 	public void Dispose()
 	{
 		_port.Received -= OnReceived;
@@ -165,9 +179,9 @@ internal sealed class DawVariables : IDisposable
 		{
 			case MidiMessageKind.ControlChange:
 				var id = Id(new MidiBinding(message.Kind, message.Channel, message.Number));
-				if (!_touched.TryGetValue(id, out var touched) || Environment.TickCount64 - touched >= TouchHoldMs)
+				if ((!_touched.TryGetValue(id, out var touched) || Environment.TickCount64 - touched >= TouchHoldMs) && Set(id, message.Value))
 				{
-					Set(id, message.Value);
+					ControlChanged?.Invoke(message.Channel, message.Number, message.Value);
 				}
 
 				break;
@@ -186,7 +200,10 @@ internal sealed class DawVariables : IDisposable
 		{
 			var id = Id(new MidiBinding(message.Kind, message.Channel, message.Number));
 			_touched[id] = Environment.TickCount64;
-			Set(id, message.Value);
+			if (Set(id, message.Value))
+			{
+				ControlChanged?.Invoke(message.Channel, message.Number, message.Value);
+			}
 		}
 		else if (message.Kind == MidiMessageKind.ProgramChange)
 		{
@@ -210,11 +227,11 @@ internal sealed class DawVariables : IDisposable
 		}
 	}
 
-	private void Set(string id, int value)
+	private bool Set(string id, int value)
 	{
-		if (_values.TryGetValue(id, out var previous) ? previous == value : value == 0 && !_watched.ContainsKey(id))
+		if (_values.TryGetValue(id, out var previous) && previous == value)
 		{
-			return;
+			return false;
 		}
 
 		_values[id] = value;
@@ -222,6 +239,8 @@ internal sealed class DawVariables : IDisposable
 		{
 			SchedulePush(id);
 		}
+
+		return true;
 	}
 
 	private void Watch(string id)

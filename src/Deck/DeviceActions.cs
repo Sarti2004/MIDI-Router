@@ -48,6 +48,7 @@ internal sealed class DeviceActions
 		_port = port;
 		All = [.. actions.Where(action => action.Id is SendNote or SendControlChange or SendProgramChange)];
 		ById = All.ToDictionary(action => action.Id, StringComparer.Ordinal);
+		Pads = new XyPads(port, () => IsOn);
 		_port.Received += OnReceived;
 		_port.SysExReceived += OnSysExReceived;
 		_port.StateChanged += OnPowerChanged;
@@ -60,6 +61,8 @@ internal sealed class DeviceActions
 	public event Action<string>? TitleChanged;
 
 	public bool IsOn => _port.State == DevicePortState.On;
+
+	public XyPads Pads { get; }
 
 	public IReadOnlyList<IActionDefinition> All { get; }
 
@@ -75,6 +78,11 @@ internal sealed class DeviceActions
 		!(element.IsSlider && parameter.Name == ValueParameter)
 		&& !(element.ActionId == SendNote && parameter.Name == DurationParameter)
 		&& parameter.Name != MidiTargets.PortParameter;
+
+	public static IEnumerable<MidiBinding> Bindings(DeviceElement element) =>
+		element.Kind == DeviceElementKind.XyPad ? XyPadSettings.Of(element).Bindings()
+		: Binding(element) is { } binding ? [binding]
+		: [];
 
 	public static MidiBinding? Binding(DeviceElement element)
 	{
@@ -187,10 +195,12 @@ internal sealed class DeviceActions
 	public int SliderValue(DeviceElement element) =>
 		_sliderValues.TryGetValue(SliderVariableId(element), out var value) ? value : element.Centered ? Center : 0;
 
-	public static int Snap(DeviceElement element, int value)
+	public static int Snap(DeviceElement element, int value) => Snap(value, element.Centered);
+
+	public static int Snap(int value, bool centered)
 	{
 		value = Math.Clamp(value, 0, 127);
-		return element.Centered && Math.Abs(value - Center) <= Detent ? Center : value;
+		return centered && Math.Abs(value - Center) <= Detent ? Center : value;
 	}
 
 	public bool Led(DeviceElement element) => _leds.GetValueOrDefault(element.Id);
@@ -259,6 +269,12 @@ internal sealed class DeviceActions
 	{
 		foreach (var element in _store.Device.Elements)
 		{
+			if (element.Kind == DeviceElementKind.XyPad)
+			{
+				Pads.Follow(element, message);
+				continue;
+			}
+
 			if (Binding(element) is not { } binding || binding.Channel != message.Channel)
 			{
 				continue;
@@ -343,6 +359,7 @@ internal sealed class DeviceActions
 		}
 
 		_held.Clear();
+		Pads.ReleaseAll();
 		SetTitle(TrackTitleVariableId, null);
 		SetTitle(PluginTitleVariableId, null);
 		foreach (var (elementId, lit) in _leds)
@@ -357,7 +374,7 @@ internal sealed class DeviceActions
 	private static string? NoteType(DeviceElement element) =>
 		Convert.ToString(element.Parameters.GetValueOrDefault(NoteTypeParameter), CultureInfo.InvariantCulture);
 
-	private static int Number(IReadOnlyDictionary<string, object?> parameters, string name, int min, int max, int fallback) =>
+	internal static int Number(IReadOnlyDictionary<string, object?> parameters, string name, int min, int max, int fallback) =>
 		parameters.TryGetValue(name, out var value)
 		&& double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
 			? (int)Math.Clamp(Math.Round(number), min, max)

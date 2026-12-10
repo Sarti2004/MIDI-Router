@@ -337,6 +337,51 @@
   <data name="Editor.Kinds.Dial" xml:space="preserve">
     <value>Dial</value>
   </data>
+  <data name="Editor.Kinds.XyPad" xml:space="preserve">
+    <value>XY pad</value>
+  </data>
+  <data name="Editor.XyPad.Channel" xml:space="preserve">
+    <value>Channel</value>
+  </data>
+  <data name="Editor.XyPad.X" xml:space="preserve">
+    <value>X CC</value>
+  </data>
+  <data name="Editor.XyPad.Y" xml:space="preserve">
+    <value>Y CC</value>
+  </data>
+  <data name="Editor.XyPad.Touch" xml:space="preserve">
+    <value>Touch</value>
+  </data>
+  <data name="Editor.XyPad.TouchCc" xml:space="preserve">
+    <value>Touch CC</value>
+  </data>
+  <data name="Editor.XyPad.Fine" xml:space="preserve">
+    <value>14-bit</value>
+  </data>
+  <data name="Editor.XyPad.Return" xml:space="preserve">
+    <value>Return to center</value>
+  </data>
+  <data name="Editor.XyPad.SendX" xml:space="preserve">
+    <value>Send X</value>
+  </data>
+  <data name="Editor.XyPad.SendY" xml:space="preserve">
+    <value>Send Y</value>
+  </data>
+  <data name="Editor.XyPad.SendTouch" xml:space="preserve">
+    <value>Send touch</value>
+  </data>
+  <data name="Editor.XyPad.Sent" xml:space="preserve">
+    <value>Sent {binding}.</value>
+  </data>
+  <data name="Editor.XyPad.Off" xml:space="preserve">
+    <value>Turn the device on first.</value>
+  </data>
+  <data name="Editor.XyPad.Same" xml:space="preserve">
+    <value>X, Y and touch need different CCs.</value>
+  </data>
+  <data name="Editor.XyPad.FineRange" xml:space="preserve">
+    <value>In 14-bit, X and Y use CC 1–31, except 6.</value>
+  </data>
   <data name="Editor.Selected" xml:space="preserve">
     <value>{label} at {position}</value>
   </data>
@@ -435,6 +480,21 @@
   </data>
   <data name="FolderViews.Mixer.Description" xml:space="preserve">
     <value>The virtual device has its own MIDI ports, and its buttons and faders follow what the DAW sends back.</value>
+  </data>
+  <data name="Widgets.Slider.Name" xml:space="preserve">
+    <value>MIDI Slider</value>
+  </data>
+  <data name="Widgets.Slider.Description" xml:space="preserve">
+    <value>A fader that sends a Control Change on the virtual device's port and follows what the DAW sends back.</value>
+  </data>
+  <data name="Widgets.Slider.Orientation" xml:space="preserve">
+    <value>Orientation</value>
+  </data>
+  <data name="Widgets.XyPad.Name" xml:space="preserve">
+    <value>MIDI XY Pad</value>
+  </data>
+  <data name="Widgets.XyPad.Description" xml:space="preserve">
+    <value>A pad that sends a Control Change for each axis on the virtual device's port, and follows what the DAW sends back.</value>
   </data>
   <data name="FolderViews.Mcu.Name" xml:space="preserve">
     <value>MCU</value>

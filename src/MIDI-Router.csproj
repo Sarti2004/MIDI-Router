@@ -41,6 +41,7 @@
         <Content Include="Assets\mixer.png" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="Assets\Audio\*.wav" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="Assets\Mixer\*.jpg" CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="Assets\Mixer\*.png" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

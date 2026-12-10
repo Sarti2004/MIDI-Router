@@ -9,7 +9,7 @@ using MacroDeck.Ui.Runtime;
 
 namespace MIDIRouter.Deck;
 
-internal sealed record MixerArt(UiResource Panel)
+internal sealed record MixerArt(UiResource Panel, UiResource? Dot = null)
 {
 	public static string Folder { get; } = Path.Combine(AppContext.BaseDirectory, "Assets", "Mixer");
 }
@@ -23,6 +23,16 @@ internal sealed class MixerModel(DeviceActions actions, MixerArt? art, ViewPacer
 	public ViewPacer Pacer { get; } = pacer ?? new ViewPacer(Serilog.Core.Logger.None);
 
 	public FaderDrags<string> Drags { get; } = new(stream);
+
+	public XyTouches Touches { get; } = new(actions.Pads);
+
+	public ConcurrentDictionary<string, UiState<(double X, double Y)>> PadPositions { get; } = new(StringComparer.Ordinal);
+
+	public UiState<(double X, double Y)> PadPosition(DeviceElement element) => PadPositions.GetOrAdd(element.Id, _ =>
+	{
+		var (x, y, _) = Actions.Pads.Position(element);
+		return new UiState<(double X, double Y)>((x, y));
+	});
 
 	public UiState<VirtualDevice> Device { get; } = new(VirtualDevice.Default);
 
@@ -120,6 +130,8 @@ internal static class MixerView
 
 	private const double FaderThickness = 0.02;
 
+	private const double DotCells = 0.35;
+
 	// not sure how much would fit it, need test with small grid
 	private const int TrackNameLength = 16;
 
@@ -200,7 +212,7 @@ internal static class MixerView
 	private static UiModifier CellBlock(MixerModel model, VirtualDevice device, int x, int y, double s)
 	{
 		UiElement content = device.Elements.FirstOrDefault(element => element.Kind != DeviceElementKind.SmallButton && element.Covers(x, y)) is { } element
-			? element.IsSlider ? Slider(model, element, s, 1, 1) : Key(model, element, small: false, s, 1, 1)
+			? Element(model, element, s, 1, 1)
 			: device.Elements.Where(small => small.X == x && small.Y == y).ToList() is { Count: > 0 } smalls
 				? SmallPair(model, x, y, smalls, s)
 				: Empty(model, x, y, 0, CellKey(x, y));
@@ -289,9 +301,7 @@ internal static class MixerView
 						}
 					}
 
-					cells.Add(element.IsSlider
-						? Slider(model, element, s, element.Width * Sub, element.Height * Sub)
-						: Key(model, element, small: false, s, element.Width * Sub, element.Height * Sub));
+					cells.Add(Element(model, element, s, element.Width * Sub, element.Height * Sub));
 				}
 				else if (here.Count > 0)
 				{
@@ -604,7 +614,7 @@ internal static class MixerView
 			var readout = new UiTextRun
 			{
 				Key = "val",
-				Text = UiText.From(() => Readout(element, shown.Value)),
+				Text = UiText.From(() => Readout(element.Centered, shown.Value)),
 				Size = B(s, SmallLabelSize),
 				Weight = UiComponentTextWeights.Medium,
 
@@ -668,6 +678,98 @@ internal static class MixerView
 			AccessibilityLabel = UiText.Of(element.Label),
 			Disabled = model.Editing ? default : UiValue.From(() => !model.Powered),
 			Child = channel,
+		};
+	}
+
+	private static UiModifier Element(MixerModel model, DeviceElement element, double s, int columns, int rows) => element switch
+	{
+		{ Kind: DeviceElementKind.XyPad } => Pad(model, element, s, columns, rows),
+		{ IsSlider: true } => Slider(model, element, s, columns, rows),
+		_ => Key(model, element, small: false, s, columns, rows),
+	};
+
+	private static UiModifier Pad(MixerModel model, DeviceElement element, double s, int columns, int rows)
+	{
+		var accent = element.Color ?? DefaultAccent;
+		var touched = model.LitState(element);
+		UiButton surface;
+		if (model.Editing)
+		{
+			surface = new UiButton
+			{
+				Key = "ch",
+				Direction = UiComponentDirections.Vertical,
+				Justify = UiComponentJustify.Center,
+				Align = UiComponentAlignments.Center,
+				Gap = B(s, 0.008),
+				Background = Channel,
+				Events = [UiEventHandler.On(UiComponentEvents.Press, () => model.CellPressed!(element.X, element.Y, 0))],
+				Children =
+				[
+					// A pad has no label: its icon alone.
+					new UiIcon { Key = "icon", Icon = UiIcons.Crosshair, Size = B(s, IconSize), Color = element.Color ?? MutedLegend },
+				],
+			};
+		}
+		else
+		{
+			var position = model.PadPosition(element);
+			var travelX = 1 - (DotCells / element.Width);
+			var travelY = 1 - (DotCells / element.Height);
+			surface = new UiButton
+			{
+				Key = "pad",
+				Direction = UiComponentDirections.Vertical,
+				Justify = UiComponentJustify.Center,
+				Align = UiComponentAlignments.Center,
+				Padding = B(s, 0.012),
+				Background = Channel,
+				Events =
+				[
+					UiEventHandler.On(UiComponentEvents.PointerDown, data => model.Touches.PointerDown(element, data)),
+					UiEventHandler.On(UiComponentEvents.PointerMove, data => model.Touches.PointerMove(element, data)),
+					UiEventHandler.On(UiComponentEvents.PointerUp, data => model.Touches.PointerUp(element, data)),
+				],
+			};
+			surface = model.Art?.Dot is { } dot
+				? surface with
+				{
+					Source = dot,
+					Fit = UiComponentImageFits.Contain,
+					Zoom = DotCells / Math.Min(element.Width, element.Height),
+					OffsetX = UiValue.From(() => (position.Value.X - 0.5) * travelX),
+					OffsetY = UiValue.From(() => (0.5 - position.Value.Y) * travelY),
+					Tint = accent,
+				}
+				: surface with
+				{
+					Children =
+					[
+						new UiTextRun
+						{
+							Key = "val",
+							Text = UiText.From(() => string.Create(CultureInfo.InvariantCulture,
+								$"{Math.Round(position.Value.X * 127)} · {Math.Round(position.Value.Y * 127)}")),
+							Size = B(s, SmallLabelSize),
+							Color = MutedLegend,
+							MaxLines = 1,
+						},
+					],
+				};
+		}
+
+		return new UiModifier
+		{
+			Key = element.Id,
+			ColumnSpan = columns,
+			RowSpan = rows,
+			Radius = B(model.Editing ? 0 : s, KeyRadius),
+			BorderWidth = B(s, 0.003),
+			BorderColor = UiValue.From(() => touched.Value ? accent : model.Selected.Value == element.Id ? SelectedRim : Rim),
+			Clip = UiComponentClips.Bounds,
+			AccessibilityLabel = UiText.Of(element.Label),
+			Disabled = model.Editing ? default : UiValue.From(() => !model.Powered),
+			Child = surface,
 		};
 	}
 
@@ -736,7 +838,7 @@ internal static class MixerView
 	}
 
 	// A centered slider reads as a pan: L100 to C to R100, as Cubase shows it.
-	private static string Readout(DeviceElement element, int value) => !element.Centered
+	internal static string Readout(bool centered, int value) => !centered
 		? value.ToString(CultureInfo.InvariantCulture)
 		: value == DeviceActions.Center ? "C"
 		: value < DeviceActions.Center
