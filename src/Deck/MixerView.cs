@@ -48,6 +48,12 @@ internal sealed class MixerModel(DeviceActions actions, MixerArt? art, ViewPacer
 
 	public UiState<bool> PowerHeld { get; } = new(false);
 
+	public UiState<bool> Tracks { get; } = new(false);
+
+	public Func<CancellationToken, Task>? TracksPressed { get; init; }
+
+	public UiState<bool> TracksHeld { get; } = new(false);
+
 	public ActivityLed MidiIn { get; } = new();
 
 	public ActivityLed MidiOut { get; } = new();
@@ -243,7 +249,8 @@ internal static class MixerView
 	private static UiRepeat<string> Fitted(MixerModel model) => new()
 	{
 		Key = "fr",
-		Items = UiValue.From<IReadOnlyList<string>>(() => [model.Device.Value.GetHashCode().ToString(CultureInfo.InvariantCulture)]),
+		Items = UiValue.From<IReadOnlyList<string>>(() =>
+			[model.Device.Value.GetHashCode().ToString(CultureInfo.InvariantCulture) + (model.Tracks.Value ? "-t" : "")]),
 		KeySelector = key => key,
 		Template = (_, _) =>
 		{
@@ -332,13 +339,52 @@ internal static class MixerView
 		// A grid unit in basis. The basis is the folder's shorter side, and either side may limit the panel: a landscape
 		// folder its height, a portrait one its width. The smaller of the two fits both.
 		var unit = GridHeight / Math.Max((device.Rows * Sub) + 1, device.Columns * Sub);
+		var tracks = model.Tracks.Peek() && model.TracksPressed is not null;
 		if (device.Columns > 1)
 		{
-			yield return Nameplate(model, device, (device.Columns - 1) * Sub, unit, s);
+			yield return Nameplate(model, device, ((device.Columns - 1) * Sub) - (tracks ? 1 : 0), unit, s);
 		}
 
-		yield return PowerKey(model, Sub, unit, s);
+		if (tracks)
+		{
+			yield return TracksKey(model, unit, s);
+		}
+
+		yield return PowerKey(model, device.Columns > 1 || !tracks ? Sub : Sub - 1, unit, s);
 	}
+
+	private static UiModifier TracksKey(MixerModel model, double unit, double s) => new()
+	{
+		Key = "tracks-style",
+		Background = UiBackgroundValue.From(() => model.TracksHeld.Value ? KeyFaceLit : KeyFace),
+		Radius = B(s, KeyRadius),
+		AccessibilityLabel = Strings.Tracks.Open(),
+		Child = new UiButton
+		{
+			Key = "tracks",
+			Justify = UiComponentJustify.Center,
+			Align = UiComponentAlignments.Center,
+			Background = Transparent,
+			BorderStyle = UiComponentBorderStyles.Static,
+			BorderColor = Rim,
+			Events =
+			[
+				UiEventHandler.On(UiComponentEvents.PressStart, () => model.TracksHeld.Set(true)),
+				UiEventHandler.On(UiComponentEvents.PressEnd, () => model.TracksHeld.Set(false)),
+				UiEventHandler.OnAsync(UiComponentEvents.Press, cancellationToken => model.TracksPressed?.Invoke(cancellationToken) ?? Task.CompletedTask),
+			],
+			Children =
+			[
+				new UiIcon
+				{
+					Key = "icon",
+					Icon = UiIcons.ListPlay,
+					Size = B(s, Math.Min(IconSize, unit * 0.55)),
+					Color = Legend,
+				},
+			],
+		},
+	};
 
 	// The device's name, silk-screened, the DAW's selected track after it, and the MIDI activity LEDs: in for what the DAW
 	// sends, out for what the device sends. Spaced apart rather than pushed by a filling spacer, which takes the whole strip

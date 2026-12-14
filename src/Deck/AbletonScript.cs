@@ -59,6 +59,8 @@ internal static class AbletonScript
 		# edits made here are overwritten.
 		from __future__ import absolute_import
 
+		import socket
+
 		import Live
 		from _Framework.ControlSurface import ControlSurface
 		from _Framework.DeviceComponent import DeviceComponent
@@ -78,6 +80,27 @@ internal static class AbletonScript
 		TITLE_PLUGIN = 0x{{(int)TitleKind.Plugin:X2}}
 		TITLE_MAX_LENGTH = {{TitleMaxLength}}
 
+		TRACKS_HOST = '127.0.0.1'
+		TRACKS_SCRIPT_PORT = {{TrackChannel.ScriptPort}}
+		TRACKS_PLUGIN_PORT = {{TrackChannel.PluginPort}}
+		TRACKS_HEADER = ({{TitleHeaderHex()}})
+		TRACKS_BEGIN = 0x{{(int)TrackMessageKind.ListBegin:X2}}
+		TRACKS_TRACK = 0x{{(int)TrackMessageKind.Track:X2}}
+		TRACKS_END = 0x{{(int)TrackMessageKind.ListEnd:X2}}
+		TRACKS_SELECTED = 0x{{(int)TrackMessageKind.Selected:X2}}
+		TRACKS_SELECT = 0x{{(int)TrackMessageKind.SelectTrack:X2}}
+		TRACKS_REQUEST = 0x{{(int)TrackMessageKind.RequestList:X2}}
+		TRACKS_MAX = 0x{{TrackMessages.MaxTracks:X4}}
+		NO_TRACK = 0x3FFF
+		INSTRUMENT_MAX_LENGTH = {{TrackMessages.InstrumentMaxLength}}
+		KIND_MIDI = {{(int)DawTrackKind.Midi}}
+		KIND_AUDIO = {{(int)DawTrackKind.Audio}}
+		KIND_GROUP = {{(int)DawTrackKind.Group}}
+		KIND_RETURN = {{(int)DawTrackKind.Return}}
+		KIND_MASTER = {{(int)DawTrackKind.Master}}
+
+		GROUP_POLL_TICKS = 10
+
 
 		def create_instance(c_instance):
 		    return MIDIRouter(c_instance)
@@ -89,6 +112,13 @@ internal static class AbletonScript
 		        self._mr_track = None
 		        self._mr_track_view = None
 		        self._mr_device = None
+		        self._mr_tracks = []
+		        self._mr_depths = ()
+		        self._mr_watched = []
+		        self._mr_generation = 0
+		        self._mr_list_dirty = False
+		        self._mr_poll = 0
+		        self._mr_socket = _open_socket()
 		        ControlSurface.__init__(self, c_instance)
 		        with self.component_guard():
 		            self._mr_device_component = DeviceComponent()
@@ -96,11 +126,20 @@ internal static class AbletonScript
 		                EncoderElement(MIDI_CC_TYPE, FOCUSED_CHANNEL, FOCUSED_FIRST_CC + i, Live.MidiMap.MapMode.absolute)
 		                for i in range(FOCUSED_COUNT)))
 		            self.song().view.add_selected_track_listener(self._mr_on_selected_track_changed)
+		            self.song().add_tracks_listener(self._mr_on_list_changed)
+		            self.song().add_return_tracks_listener(self._mr_on_list_changed)
 		            self._mr_follow_track(self.song().view.selected_track)
+		            self._mr_on_list_changed()
 
 		    def disconnect(self):
 		        _remove(self.song().view, 'selected_track', self._mr_on_selected_track_changed)
+		        _remove(self.song(), 'tracks', self._mr_on_list_changed)
+		        _remove(self.song(), 'return_tracks', self._mr_on_list_changed)
+		        self._mr_unwatch_tracks()
 		        self._mr_follow_track(None)
+		        if self._mr_socket is not None:
+		            self._mr_socket.close()
+		            self._mr_socket = None
 		        ControlSurface.disconnect(self)
 
 		    def suggest_input_port(self):
@@ -112,10 +151,45 @@ internal static class AbletonScript
 		    def refresh_state(self):
 		        ControlSurface.refresh_state(self)
 		        self._mr_send_titles()
+		        self._mr_on_list_changed()
+
+		    def update_display(self):
+		        ControlSurface.update_display(self)
+		        self._mr_receive()
+		        self._mr_poll += 1
+		        if self._mr_poll >= GROUP_POLL_TICKS:
+		            self._mr_poll = 0
+		            if self._mr_socket is None:
+		                self._mr_socket = _open_socket()
+		                if self._mr_socket is not None:
+		                    self._mr_on_list_changed()
+		            if tuple(_depth(track) for track in self.song().tracks) != self._mr_depths:
+		                self._mr_on_list_changed()
+
+		    # From MIDI Router, what came since the last tick: select a track, or send the list.
+		    def _mr_receive(self):
+		        for _ in range(32):
+		            if self._mr_socket is None:
+		                return
+		            try:
+		                data = list(bytearray(self._mr_socket.recv(1024)))
+		            except Exception:
+		                return
+		            start = len(TRACKS_HEADER) + 1
+		            if len(data) < start or tuple(data[:len(TRACKS_HEADER)]) != TRACKS_HEADER:
+		                continue
+		            kind = data[len(TRACKS_HEADER)]
+		            body = data[start:]
+		            with self.component_guard():
+		                if kind == TRACKS_REQUEST and len(body) == 0:
+		                    self._mr_on_list_changed()
+		                elif kind == TRACKS_SELECT and len(body) >= 2 and (len(body) - 2) % 3 == 0:
+		                    self._mr_select((body[0] << 7) | body[1], body[2:])
 
 		    def _mr_on_selected_track_changed(self):
 		        with self.component_guard():
 		            self._mr_follow_track(self.song().view.selected_track)
+		            self._mr_send_selected()
 
 		    def _mr_on_selected_device_changed(self):
 		        with self.component_guard():
@@ -160,12 +234,111 @@ internal static class AbletonScript
 		        self._mr_send_title(TITLE_PLUGIN, self._mr_device.name if self._mr_device is not None else '')
 
 		    def _mr_send_title(self, kind, title):
-		        data = bytearray(title.encode('utf-16-le'))[:TITLE_MAX_LENGTH * 2]
-		        sysex = list(TITLE_HEADER) + [kind]
-		        for i in range(0, len(data), 2):
-		            unit = data[i] | (data[i + 1] << 8)
-		            sysex += [unit >> 14, (unit >> 7) & 0x7F, unit & 0x7F]
-		        self._send_midi(tuple(sysex + [0xF7]))
+		        self._mr_send(kind, _units(title, TITLE_MAX_LENGTH))
+
+		    def _mr_send(self, kind, body):
+		        self._send_midi(tuple(list(TITLE_HEADER) + [kind] + body + [0xF7]))
+
+		    def _mr_send_tracks(self, kind, body):
+		        if self._mr_socket is None:
+		            return
+		        try:
+		            self._mr_socket.sendto(bytes(bytearray(list(TRACKS_HEADER) + [kind] + body)), (TRACKS_HOST, TRACKS_PLUGIN_PORT))
+		        except Exception:
+		            pass
+
+		    # Any change marks the list; it goes once, on the next tick, however many changes came.
+		    def _mr_on_list_changed(self):
+		        if not self._mr_list_dirty:
+		            self._mr_list_dirty = True
+		            self.schedule_message(1, self._mr_send_list)
+
+		    def _mr_send_list(self):
+		        self._mr_list_dirty = False
+		        song = self.song()
+		        tracks = list(song.tracks)
+		        depths = [_depth(track) for track in tracks]
+		        self._mr_depths = tuple(depths)
+		        entries = []
+		        for i, track in enumerate(tracks):
+		            entries.append((track, _parent(tracks, depths, i), KIND_GROUP if track.is_foldable
+		                else KIND_MIDI if track.has_midi_input else KIND_AUDIO))
+		        entries += [(track, NO_TRACK, KIND_RETURN) for track in song.return_tracks]
+		        entries.append((song.master_track, NO_TRACK, KIND_MASTER))
+		        entries = entries[:TRACKS_MAX]
+		        self._mr_tracks = [track for track, parent, kind in entries]
+		        self._mr_watch_tracks()
+
+		        self._mr_generation = (self._mr_generation + 1) % 128
+		        generation = self._mr_generation
+		        self._mr_send_tracks(TRACKS_BEGIN, [generation, len(entries) >> 7, len(entries) & 0x7F])
+		        for position, (track, parent, kind) in enumerate(entries):
+		            color = track.color & 0xFFFFFF
+		            instrument = _instrument(track)
+		            self._mr_send_tracks(TRACKS_TRACK,
+		                [generation, position >> 7, position & 0x7F, parent >> 7, parent & 0x7F, kind,
+		                 color >> 21, (color >> 14) & 0x7F, (color >> 7) & 0x7F, color & 0x7F]
+		                + _units(track.name, TITLE_MAX_LENGTH) + [0x7F]
+		                + _units(instrument.name if instrument is not None else '', INSTRUMENT_MAX_LENGTH))
+		        self._mr_send_tracks(TRACKS_END, [generation])
+		        self._mr_send_selected()
+
+		    def _mr_send_selected(self):
+		        selected = self.song().view.selected_track
+		        position = NO_TRACK
+		        for i, track in enumerate(self._mr_tracks):
+		            if track == selected:
+		                position = i
+		                break
+		        self._mr_send_tracks(TRACKS_SELECTED, [position >> 7, position & 0x7F])
+
+		    # A track's name, colour and instrument; the instrument's name, as a renamed rack shows it.
+		    def _mr_watch_tracks(self):
+		        self._mr_unwatch_tracks()
+		        for track in self._mr_tracks:
+		            for name in ('name', 'color', 'devices'):
+		                self._mr_watch(track, name)
+		            instrument = _instrument(track)
+		            if instrument is not None:
+		                self._mr_watch(instrument, 'name')
+
+		    def _mr_watch(self, subject, name):
+		        getattr(subject, 'add_' + name + '_listener')(self._mr_on_list_changed)
+		        self._mr_watched.append((subject, name))
+
+		    def _mr_unwatch_tracks(self):
+		        for subject, name in self._mr_watched:
+		            _remove(subject, name, self._mr_on_list_changed)
+		        self._mr_watched = []
+
+		    def _mr_select(self, position, name):
+		        if position < len(self._mr_tracks):
+		            track = self._mr_tracks[position]
+		            try:
+		                if _units(track.name, TITLE_MAX_LENGTH) == name:
+		                    self.song().view.selected_track = track
+		                    return
+		            except Exception:
+		                pass
+		        self._mr_on_list_changed()
+
+
+		def _open_socket():
+		    sock = None
+		    try:
+		        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		        sock.setblocking(False)
+		        try:
+		            # Windows: a message to a closed port must not fail the next receive.
+		            sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+		        except Exception:
+		            pass
+		        sock.bind((TRACKS_HOST, TRACKS_SCRIPT_PORT))
+		        return sock
+		    except Exception:
+		        if sock is not None:
+		            sock.close()
+		        return None
 
 
 		def _remove(subject, name, listener):
@@ -174,6 +347,41 @@ internal static class AbletonScript
 		            getattr(subject, 'remove_' + name + '_listener')(listener)
 		    except Exception:
 		        pass
+
+
+		def _units(text, limit):
+		    data = bytearray(text.encode('utf-16-le'))[:limit * 2]
+		    units = [data[i] | (data[i + 1] << 8) for i in range(0, len(data), 2)]
+		    if len(units) > 0 and 0xD800 <= units[-1] <= 0xDBFF:
+		        units = units[:-1]
+		    result = []
+		    for unit in units:
+		        result += [unit >> 14, (unit >> 7) & 0x7F, unit & 0x7F]
+		    return result
+
+
+		def _depth(track):
+		    depth = 0
+		    while track.is_grouped:
+		        track = track.group_track
+		        depth += 1
+		    return depth
+
+
+		def _parent(tracks, depths, i):
+		    if depths[i] == 0:
+		        return NO_TRACK
+		    for j in range(i - 1, -1, -1):
+		        if depths[j] == depths[i] - 1 and tracks[j].is_foldable:
+		            return j
+		    return NO_TRACK
+
+
+		def _instrument(track):
+		    for device in track.devices:
+		        if device.type == Live.Device.DeviceType.instrument:
+		            return device
+		    return None
 
 		""");
 

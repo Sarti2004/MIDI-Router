@@ -35,6 +35,12 @@ internal sealed class McuModel
 
 	public UiState<bool> PowerHeld { get; } = new(false);
 
+	public UiState<bool> Tracks { get; } = new(false);
+
+	public Func<CancellationToken, Task>? TracksPressed { get; init; }
+
+	public UiState<bool> TracksHeld { get; } = new(false);
+
 	public bool Powered => Power.Value == DevicePortState.On;
 
 	public IReadOnlyList<UiState<string>> Names { get; }
@@ -164,8 +170,49 @@ internal static class McuView
 		yield return Key(model, McuSurface.Record, RecColor, Strings.Mcu.Record(), small: false,
 			[Mark(UiComponentShapes.Circle, RecColor, Unit * 0.28)]);
 
-		yield return PowerKey(model);
+		yield return new UiStack
+		{
+			Key = "power-cell",
+			Fill = true,
+			Direction = UiComponentDirections.Horizontal,
+			Gap = UiSize.FromBasis(CellGap / 2),
+			Children =
+			[
+				new UiWhen
+				{
+					Key = "tracks-when",
+					Condition = () => model.Tracks.Value && model.TracksPressed is not null,
+					Content = () => TracksKey(model),
+				},
+				PowerKey(model),
+			],
+		};
 	}
+
+	private static UiModifier TracksKey(McuModel model) => new()
+	{
+		Key = "tracks-style",
+		Background = UiBackgroundValue.From(() => model.TracksHeld.Value ? KeyFaceHeld : KeyFace),
+		Radius = UiSize.FromBasis(KeyRadius),
+		AccessibilityLabel = Strings.Tracks.Open(),
+		Child = new UiButton
+		{
+			Key = "tracks",
+			Fill = true,
+			Justify = UiComponentJustify.Center,
+			Align = UiComponentAlignments.Center,
+			Background = Transparent,
+			BorderStyle = UiComponentBorderStyles.Static,
+			BorderColor = Rim,
+			Events =
+			[
+				UiEventHandler.On(UiComponentEvents.PressStart, () => model.TracksHeld.Set(true)),
+				UiEventHandler.On(UiComponentEvents.PressEnd, () => model.TracksHeld.Set(false)),
+				UiEventHandler.OnAsync(UiComponentEvents.Press, cancellationToken => model.TracksPressed?.Invoke(cancellationToken) ?? Task.CompletedTask),
+			],
+			Children = [Icon(UiIcons.ListPlay, Unit * 0.3)],
+		},
+	};
 
 	private static UiModifier PowerKey(McuModel model) => new()
 	{
@@ -176,6 +223,7 @@ internal static class McuView
 		Child = new UiButton
 		{
 			Key = "power",
+			Fill = true,
 			Direction = UiComponentDirections.Horizontal,
 			Justify = UiComponentJustify.Center,
 			Align = UiComponentAlignments.Center,

@@ -754,6 +754,24 @@
   <data name="Device.PluginTitle" xml:space="preserve">
     <value>{name}: Focused plugin</value>
   </data>
+  <data name="Tracks.ProfileName" xml:space="preserve">
+    <value>Tracks - {name}</value>
+  </data>
+  <data name="Tracks.Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Tracks.More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Tracks.Exit" xml:space="preserve">
+    <value>Exit</value>
+  </data>
+  <data name="Tracks.Open" xml:space="preserve">
+    <value>Tracks</value>
+  </data>
+  <data name="Tracks.OffMessage" xml:space="preserve">
+    <value>A track button selected nothing in Live. Switch the device on to select tracks.</value>
+  </data>
   <data name="Editor.Centered.Label" xml:space="preserve">
     <value>Centered (pan)</value>
   </data>

@@ -9,6 +9,7 @@ using MacroDeck.Sdk.Events;
 using MacroDeck.Sdk.Issues;
 using MacroDeck.Sdk.Notifications;
 using MacroDeck.Sdk.FolderViews;
+using MacroDeck.Sdk.Profiles;
 using MacroDeck.Sdk.Ui;
 using MacroDeck.Sdk.Variables;
 using MacroDeck.Sdk.Widgets;
@@ -33,6 +34,7 @@ internal sealed class PluginIntegration :
 	IFolderViewProvider,
 	IWidgetTypeProvider,
 	IUiProvider,
+	IProfileProvider,
 	IDisposable
 {
 	private const string EnabledStorageKey = "routing-enabled";
@@ -46,6 +48,8 @@ internal sealed class PluginIntegration :
 
 	private static readonly TimeSpan VariableFallbackRefresh = TimeSpan.FromSeconds(5);
 	private static readonly TimeSpan StateDebounce = TimeSpan.FromMilliseconds(30);
+
+	private static readonly TimeSpan ProfilesDebounce = TimeSpan.FromMilliseconds(250);
 
 	//Renaming the device delay to move its ports to the new name.
 	private static readonly TimeSpan RenameDelay = TimeSpan.FromSeconds(1.5);
@@ -78,6 +82,7 @@ internal sealed class PluginIntegration :
 	private readonly McuSurface _mcu;
 	private readonly DawVariables _daw;
 	private readonly DeviceActions _deviceActions;
+	private readonly TrackDeck _tracks;
 	private readonly FaderStream _faders;
 	private readonly Lock _sliderRefreshLock = new();
 	private readonly HashSet<string> _movedSliders = new(StringComparer.Ordinal);
@@ -95,6 +100,7 @@ internal sealed class PluginIntegration :
 	private volatile IReadOnlyList<IActionDefinition> _actions;
 	private CancellationTokenSource? _rename;
 	private int _offeringPower;
+	private int _profilesRefreshing;
 
 	public PluginIntegration(MidiRouter router, IPluginCatalogNotifier catalogNotifier, ILogger logger)
 	{
@@ -127,6 +133,16 @@ internal sealed class PluginIntegration :
 		];
 		_actions = _staticActions;
 		_deviceActions = new DeviceActions(_staticActions, _device, _port);
+		_tracks = new TrackDeck(
+			_device,
+			_port,
+			TrackLabels,
+			viewId => new TrackShortcut(
+				viewId,
+				viewId == McuFolderView.Id ? Text(Strings.FolderViews.Mcu.Name()) : Text(Strings.Pages.VirtualDevice())),
+			[MixerFolderView.Id, McuFolderView.Id],
+			() => OfferPowerOn(Strings.Tracks.OffMessage()),
+			logger);
 		_faders = new FaderStream(logger, FaderDelay());
 
 		_router.Modes.Changed += OnStateChanged;
@@ -136,6 +152,7 @@ internal sealed class PluginIntegration :
 		_deviceActions.SliderMoved += OnSliderMoved;
 		_deviceActions.TitleChanged += RefreshDeviceVariable;
 		_daw.InUseChanged += RefreshActions;
+		_tracks.Changed += RefreshProfiles;
 	}
 
 	public IReadOnlyList<IActionDefinition> Actions => _actions;
@@ -187,6 +204,14 @@ internal sealed class PluginIntegration :
 
 		ApplyBindings();
 		_router.Sink = _sink;
+		try
+		{
+			await _tracks.AttachAsync(context.Deck, context.Storage).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			_logger.Warning(ex, "The decks are unavailable: Exit won't leave the tracks profile.");
+		}
 
 		/* if (bool.TryParse(power.Content, out var on) && on)
 		{
@@ -219,6 +244,7 @@ internal sealed class PluginIntegration :
 		}
 
 		_router.Sink = null;
+		_tracks.Detach();
 		_lifetime?.Cancel();
 		_context = null;
 
@@ -236,7 +262,9 @@ internal sealed class PluginIntegration :
 		_deviceActions.SliderMoved -= OnSliderMoved;
 		_deviceActions.TitleChanged -= RefreshDeviceVariable;
 		_daw.InUseChanged -= RefreshActions;
+		_tracks.Changed -= RefreshProfiles;
 		_rename?.Cancel();
+		_tracks.Dispose();
 		_faders.Dispose();
 		_daw.Dispose();
 		_port.Dispose();
@@ -247,6 +275,54 @@ internal sealed class PluginIntegration :
 	}
 
 	public IConfigFlow CreateConfigFlow() => new RouterConfigFlow(_router);
+
+	// The tracks profile, once the Live script has sent a track list.
+	public IReadOnlyList<VirtualProfileDescriptor> GetProfiles() => _tracks.Profiles;
+
+	public Task HandleWidgetInteractionAsync(string profileId, string folderId, string widgetId, WidgetInteraction interaction) =>
+		_tracks.PressAsync(widgetId, interaction);
+
+	private static TracksProfileLabels TrackLabels(VirtualDevice device) =>
+		new(Text(Strings.Tracks.ProfileName(device.Name)), Text(Strings.Tracks.Back()), Text(Strings.Tracks.More()), Text(Strings.Tracks.Exit()));
+
+	private static string Text(LocalizedString text)
+	{
+		var catalog = Strings.LocalizationCatalog;
+		if (!catalog.TryGetTemplate(CultureInfo.CurrentUICulture.Name, text.Key.Name, out var template)
+			&& !catalog.TryGetTemplate(catalog.DefaultCulture, text.Key.Name, out template))
+		{
+			return text.Key.Name;
+		}
+
+		foreach (var (name, value) in text.Arguments ?? new Dictionary<string, object?>())
+		{
+			var argument = value is LocalizedText literal ? literal.Literal : Convert.ToString(value, CultureInfo.InvariantCulture);
+			template = template.Replace("{" + name + "}", argument, StringComparison.Ordinal);
+		}
+
+		return template;
+	}
+
+	private void RefreshProfiles(bool now)
+	{
+		if (now)
+		{
+			_catalogNotifier.CatalogChanged("virtual-profiles", "provider", "Tracks page turned");
+			return;
+		}
+
+		if (Interlocked.Exchange(ref _profilesRefreshing, 1) != 0)
+		{
+			return;
+		}
+
+		_ = Task.Run(async () =>
+		{
+			await Task.Delay(ProfilesDebounce).ConfigureAwait(false);
+			Volatile.Write(ref _profilesRefreshing, 0);
+			_catalogNotifier.CatalogChanged("virtual-profiles", "provider", "Track list changed");
+		});
+	}
 
 	private static FolderViewDescriptor MixerFolderView { get; } = new(
 		"mixer",
@@ -311,9 +387,17 @@ internal sealed class PluginIntegration :
 			&& (viewId == MixerFolderView.Id || viewId == _qualifiedMixerViewId))
 		{
 			var pacer = new ViewPacer(_logger);
-			var mixer = new MixerModel(_deviceActions, _mixerArt, pacer, _faders) { PowerPressed = TogglePowerAsync };
+			var folderId = Attribute(surface, UiFolderSurfaceAttributes.FolderId);
+			_tracks.ViewShown(MixerFolderView.Id, folderId);
+			var mixer = new MixerModel(_deviceActions, _mixerArt, pacer, _faders)
+			{
+				PowerPressed = TogglePowerAsync,
+				TracksPressed = _ => _tracks.OpenAsync(folderId),
+			};
 			mixer.Device.Set(_device.Device);
 			mixer.Power.Set(_port.State);
+			mixer.Tracks.Set(_tracks.Available);
+			void OnTracks(bool _) => pacer.Set(mixer.Tracks, _tracks.Available);
 			void OnChanged() => pacer.Set(mixer.Device, _device.Device);
 			void OnPower() => pacer.Set(mixer.Power, _port.State);
 			void OnActivity(bool input) => (input ? mixer.MidiIn : mixer.MidiOut).Pulse(pacer);
@@ -375,6 +459,7 @@ internal sealed class PluginIntegration :
 			var view = new UiView(surface, MixerView.Folder(mixer));
 			pacer.Attach(view);
 			_device.Changed += OnChanged;
+			_tracks.Changed += OnTracks;
 			_port.StateChanged += OnPower;
 			_port.Activity += OnActivity;
 			_deviceActions.SliderMoved += OnSlider;
@@ -390,6 +475,7 @@ internal sealed class PluginIntegration :
 				}
 
 				_device.Changed -= OnChanged;
+				_tracks.Changed -= OnTracks;
 				_port.StateChanged -= OnPower;
 				_port.Activity -= OnActivity;
 				_deviceActions.SliderMoved -= OnSlider;
@@ -498,9 +584,17 @@ internal sealed class PluginIntegration :
 	private ViewSession CreateMcuSession(MacroDeck.Ui.Model.Surfaces.UiSurface surface)
 	{
 		var pacer = new ViewPacer(_logger);
-		var model = new McuModel(_mcu, _mixerArt, pacer, _faders) { PowerPressed = ToggleMcuPowerAsync };
+		var folderId = Attribute(surface, UiFolderSurfaceAttributes.FolderId);
+		_tracks.ViewShown(McuFolderView.Id, folderId);
+		var model = new McuModel(_mcu, _mixerArt, pacer, _faders)
+		{
+			PowerPressed = ToggleMcuPowerAsync,
+			TracksPressed = _ => _tracks.OpenAsync(folderId),
+		};
 		model.Power.Set(_mcuPort.State);
+		model.Tracks.Set(_tracks.Available);
 		void OnPower() => pacer.Set(model.Power, _mcuPort.State);
+		void OnTracks(bool _) => pacer.Set(model.Tracks, _tracks.Available);
 		void OnDisplay(int strip)
 		{
 			pacer.Set(model.Names[strip], _mcu.Text(0, strip));
@@ -534,12 +628,14 @@ internal sealed class PluginIntegration :
 		var view = new UiView(surface, McuView.Folder(model));
 		pacer.Attach(view);
 		_mcuPort.StateChanged += OnPower;
+		_tracks.Changed += OnTracks;
 		_mcu.DisplayChanged += OnDisplay;
 		_mcu.LightChanged += OnLight;
 		_mcu.FaderMoved += OnFader;
 		return new ViewSession(view, () =>
 		{
 			_mcuPort.StateChanged -= OnPower;
+			_tracks.Changed -= OnTracks;
 			_mcu.DisplayChanged -= OnDisplay;
 			_mcu.LightChanged -= OnLight;
 			_mcu.FaderMoved -= OnFader;
@@ -749,7 +845,9 @@ internal sealed class PluginIntegration :
 		} */
 	}
 
-	private void OfferPowerOn()
+	private void OfferPowerOn() => OfferPowerOn(Strings.Device.OffMessage());
+
+	private void OfferPowerOn(LocalizedText message)
 	{
 		if (_context?.NotificationService is not { } notifications || Interlocked.Exchange(ref _offeringPower, 1) != 0)
 		{
@@ -763,7 +861,7 @@ internal sealed class PluginIntegration :
 				var result = await notifications.ShowForResultAsync(new NotificationOptions
 				{
 					Title = Strings.Device.Off(),
-					Message = Strings.Device.OffMessage(),
+					Message = message,
 					Severity = NotificationSeverity.Warning,
 					Popup = NotificationPopup.Toast,
 					Duration = PowerOfferDuration,
