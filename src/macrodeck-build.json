@@ -31,6 +31,36 @@
         "bin/publish/osx-arm64"
       ],
       "output": "bin/publish/osx-arm64"
+    },
+    "linux-x64": {
+      "executable": "dotnet",
+      "arguments": [
+        "publish",
+        "MIDI-Router.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "linux-x64",
+        "-p:UseAppHost=false",
+        "-o",
+        "bin/publish/linux-x64"
+      ],
+      "output": "bin/publish/linux-x64"
+    },
+    "linux-arm64": {
+      "executable": "dotnet",
+      "arguments": [
+        "publish",
+        "MIDI-Router.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "linux-arm64",
+        "-p:UseAppHost=false",
+        "-o",
+        "bin/publish/linux-arm64"
+      ],
+      "output": "bin/publish/linux-arm64"
     }
   }
 }

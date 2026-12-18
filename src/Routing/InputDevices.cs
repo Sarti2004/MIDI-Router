@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Multimedia;
@@ -65,6 +66,11 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 
 	public static IReadOnlyList<string> GetPresentNames()
 	{
+		if (OperatingSystem.IsLinux())
+		{
+			return AlsaSeq.Shared is { } seq ? [.. seq.ListPorts(readable: true).Select(port => port.Name)] : [];
+		}
+
 		try
 		{
 			var devices = InputDevice.GetAll();
@@ -171,6 +177,11 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 
 	private bool TryOpen(string name, string actual, out string? error)
 	{
+		if (OperatingSystem.IsLinux())
+		{
+			return TryOpenAlsa(name, actual, out error);
+		}
+
 		InputDevice? device = null;
 		try
 		{
@@ -196,6 +207,24 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 		}
 	}
 
+	[SupportedOSPlatform("linux")]
+	private bool TryOpenAlsa(string name, string actual, out string? error)
+	{
+		var input = new OpenInput(new InputPort(name), null, actual) { Forward = onEvent };
+		try
+		{
+			input.Alsa = AlsaInput.Open(actual, input.OnEvent, () => input.Faulted = true);
+			_open[name] = input;
+			error = null;
+			return true;
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException)
+		{
+			error = ex.Message;
+			return false;
+		}
+	}
+
 	private void Close(string name)
 	{
 		if (!_open.Remove(name, out var input))
@@ -203,9 +232,14 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 			return;
 		}
 
-		input.Device.EventReceived -= input.OnEventReceived;
-		input.Device.ErrorOccurred -= input.OnError;
-		DeviceCloser.Dispose(input.Device, input.Device.StopEventsListening);
+		if (input.Device is { } device)
+		{
+			device.EventReceived -= input.OnEventReceived;
+			device.ErrorOccurred -= input.OnError;
+			DeviceCloser.Dispose(device, device.StopEventsListening);
+		}
+
+		DeviceCloser.Dispose(input.Alsa);
 		onClosed(input.Port);
 	}
 
@@ -213,11 +247,14 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 	[GeneratedRegex(@"\s*(\((A|B)\)|\[(A|B)\]|\s(A|B))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
 	private static partial Regex LoopbackSide();
 
-	private sealed class OpenInput(InputPort port, InputDevice device, string actualName)
+	private sealed class OpenInput(InputPort port, InputDevice? device, string actualName)
 	{
 		public InputPort Port { get; } = port;
 
-		public InputDevice Device { get; } = device;
+		// DryWetMidi's device on Windows and macOS; the sequencer connection on Linux.
+		public InputDevice? Device { get; } = device;
+
+		public IDisposable? Alsa { get; set; }
 
 		public string ActualName { get; } = actualName;
 
@@ -225,11 +262,13 @@ internal sealed partial class InputDevices(Action<InputPort, MidiEvent> onEvent,
 
 		public volatile bool Faulted;
 
-		public void OnEventReceived(object? sender, MidiEventReceivedEventArgs e)
+		public void OnEventReceived(object? sender, MidiEventReceivedEventArgs e) => OnEvent(e.Event);
+
+		public void OnEvent(MidiEvent midiEvent)
 		{
 			try
 			{
-				Forward?.Invoke(Port, e.Event);
+				Forward?.Invoke(Port, midiEvent);
 			}
 			catch (Exception)
 			{

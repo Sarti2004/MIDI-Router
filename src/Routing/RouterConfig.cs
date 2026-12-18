@@ -30,7 +30,7 @@ internal sealed record RouterConfig(
 
 	public static RouterConfig Default { get; } = new(
 		[],
-		OperatingSystem.IsMacOS() ? VirtualOutput : string.Empty,
+		OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() ? VirtualOutput : string.Empty,
 		DefaultVirtualPortName,
 		[]);
 

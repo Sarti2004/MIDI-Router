@@ -96,6 +96,7 @@ internal sealed class PluginIntegration :
 	private volatile IIntegrationContext? _context;
 	private CancellationTokenSource? _lifetime;
 	private bool _refreshScheduled;
+	private int _disposed;
 	private volatile IReadOnlyList<VariableDefinition> _variables = RouterVariables;
 	private volatile IReadOnlyList<IActionDefinition> _actions;
 	private CancellationTokenSource? _rename;
@@ -255,6 +256,12 @@ internal sealed class PluginIntegration :
 
 	public void Dispose()
 	{
+		// The host can dispose it twice when it stops before serving; the second pass would cancel disposed tokens.
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
 		_router.Modes.Changed -= OnStateChanged;
 		_router.StatusChanged -= OnStatusChanged;
 		_router.Learned -= OnStateChanged;

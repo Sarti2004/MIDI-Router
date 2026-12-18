@@ -19,6 +19,7 @@ internal sealed class OutputPort : IDisposable
 	private OutputDevice? _device;
 	private VirtualDevice? _virtual;
 	private WindowsLoopback? _loopback;
+	private AlsaOutput? _alsa;
 	private string? _openedAs;
 	private volatile bool _faulted;
 
@@ -27,12 +28,20 @@ internal sealed class OutputPort : IDisposable
 	public string? LastError { get; private set; }
 
 	public static bool SupportsVirtual() =>
-		OperatingSystem.IsMacOS() || (OperatingSystem.IsWindows() && WindowsLoopback.IsAvailable());
+		OperatingSystem.IsMacOS()
+		|| (OperatingSystem.IsWindows() && WindowsLoopback.IsAvailable())
+		|| (OperatingSystem.IsLinux() && AlsaSeq.IsAvailable);
 
 	public void Send(MidiEvent midiEvent)
 	{
 		lock (_sendLock)
 		{
+			if (OperatingSystem.IsLinux())
+			{
+				_alsa?.Send(midiEvent);
+				return;
+			}
+
 			if (_device is not { } device || _faulted)
 			{
 				return;
@@ -60,6 +69,11 @@ internal sealed class OutputPort : IDisposable
 			{
 				return State = OutputState.Open;
 			}
+		}
+
+		if (OperatingSystem.IsLinux())
+		{
+			return EnsureAlsa(config, present, wanted);
 		}
 
 		Close();
@@ -126,6 +140,50 @@ internal sealed class OutputPort : IDisposable
 		}
 
 		return !OperatingSystem.IsWindows() || _loopback?.FindPort(present) is not null;
+	}
+
+	[SupportedOSPlatform("linux")]
+	private OutputState EnsureAlsa(RouterConfig config, IReadOnlyCollection<string> present, string wanted)
+	{
+		if (_alsa is { Gone: false } && string.Equals(_openedAs, wanted, StringComparison.Ordinal) && StillPresent(config, present))
+		{
+			return State = OutputState.Open;
+		}
+
+		Close();
+		if (!config.UsesVirtualOutput)
+		{
+			if (string.IsNullOrEmpty(config.OutputDevice))
+			{
+				return State = OutputState.NotConfigured;
+			}
+
+			if (!present.Contains(config.OutputDevice))
+			{
+				return State = OutputState.Missing;
+			}
+		}
+		else if (!AlsaSeq.IsAvailable)
+		{
+			return State = OutputState.VirtualUnsupported;
+		}
+
+		try
+		{
+			var output = config.UsesVirtualOutput ? AlsaOutput.Virtual(config.VirtualPortName) : AlsaOutput.Connect(config.OutputDevice);
+			lock (_sendLock)
+			{
+				_alsa = output;
+				_openedAs = wanted;
+			}
+		}
+		catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ObjectDisposedException)
+		{
+			return Failed(ex);
+		}
+
+		LastError = null;
+		return State = OutputState.Open;
 	}
 
 	[SupportedOSPlatform("windows")]
@@ -200,16 +258,20 @@ internal sealed class OutputPort : IDisposable
 	{
 		OutputDevice? device;
 		VirtualDevice? virtualDevice;
+		AlsaOutput? alsa;
 		lock (_sendLock)
 		{
 			device = _device;
 			virtualDevice = _virtual;
+			alsa = _alsa;
 			_device = null;
 			_virtual = null;
+			_alsa = null;
 			_openedAs = null;
 		}
 
 		DeviceCloser.Dispose(virtualDevice is null ? device : null);
 		DeviceCloser.Dispose(virtualDevice);
+		DeviceCloser.Dispose(alsa);
 	}
 }

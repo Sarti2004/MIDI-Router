@@ -15,6 +15,8 @@ internal static class ModeSound
 {
 	private const string MacSoundPlay = "/System/Library/Sounds/Blow.aiff";
 	private const string MacSoundControl = "/System/Library/Sounds/Tink.aiff";
+	private const string LinuxSoundPlay = "/usr/share/sounds/freedesktop/stereo/message.oga";
+	private const string LinuxSoundControl = "/usr/share/sounds/freedesktop/stereo/bell.oga";
 
 	private const uint SND_ASYNC = 0x0001;
 	private const uint SND_NODEFAULT = 0x0002;
@@ -77,6 +79,10 @@ internal static class ModeSound
 			using var player = Process.Start("afplay", [sound]);
 			player?.WaitForExit();
 		}
+		else if (OperatingSystem.IsLinux())
+		{
+			PlayLinux(mode == RouterMode.Play ? LinuxSoundPlay : LinuxSoundControl);
+		}
 	}
 
 	private static void Announce(RouterMode mode, ILogger logger)
@@ -99,6 +105,36 @@ internal static class ModeSound
 		{
 			using var player = Process.Start("afplay", [sound]);
 			player?.WaitForExit();
+		}
+		else if (OperatingSystem.IsLinux())
+		{
+			PlayLinux(sound);
+		}
+	}
+
+	// paplay reaches PulseAudio and PipeWire; aplay is the plain ALSA fallback, for WAV only.
+	private static void PlayLinux(string sound)
+	{
+		if (!File.Exists(sound))
+		{
+			return;
+		}
+
+		foreach (var player in (string[])["paplay", "aplay"])
+		{
+			try
+			{
+				using var process = Process.Start(new ProcessStartInfo(player, player == "aplay" ? ["-q", sound] : [sound]) { RedirectStandardError = true });
+				process?.WaitForExit();
+				if (process?.ExitCode == 0)
+				{
+					return;
+				}
+			}
+			catch (System.ComponentModel.Win32Exception)
+			{
+				// Not installed; try the next one.
+			}
 		}
 	}
 }
