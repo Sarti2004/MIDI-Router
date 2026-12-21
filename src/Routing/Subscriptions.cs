@@ -7,6 +7,7 @@ internal enum MidiKinds
 	NoteOn = 1,
 	NoteOff = 2,
 	ControlChange = 4,
+	ProgramChange = 8,
 	Note = NoteOn | NoteOff,
 }
 

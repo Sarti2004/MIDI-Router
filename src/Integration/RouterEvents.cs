@@ -11,10 +11,12 @@ internal static class RouterEvents
 	public const string NoteOn = "midi-note-on";
 	public const string NoteOff = "midi-note-off";
 	public const string ControlChange = "midi-cc";
+	public const string ProgramChange = "midi-program-change";
 
 	public const string DeviceParameter = "device";
 	public const string NoteParameter = "note";
 	public const string ControllerParameter = "controller";
+	public const string ProgramParameter = "program";
 	public const string VelocityParameter = "velocity";
 	public const string ValueParameter = "value";
 	public const string ChannelParameter = "channel";
@@ -49,12 +51,36 @@ internal static class RouterEvents
 				ActionParameter.Number(ChannelParameter, label: Strings.Events.Channel.Label(), min: 1, max: 16, step: 1),
 			],
 		},
+		new EventDefinition
+		{
+			Id = ProgramChange,
+			Name = Strings.Events.ProgramChange.Name(),
+			Description = Strings.Events.ProgramChange.Description(),
+			ConfigurationParameters =
+			[
+				DeviceChoice(),
+				ActionParameter.Number(
+					ProgramParameter,
+					label: Strings.Events.Program.Label(),
+					description: Strings.Events.Program.Description(),
+					min: 0,
+					max: 127,
+					step: 1),
+			],
+			PayloadParameters =
+			[
+				DeviceChoice(),
+				ActionParameter.Number(ProgramParameter, label: Strings.Events.Program.Label(), min: 0, max: 127, step: 1),
+				ActionParameter.Number(ChannelParameter, label: Strings.Events.Channel.Label(), min: 1, max: 16, step: 1),
+			],
+		},
 	];
 
 	public static string EventId(MidiKinds kind) => kind switch
 	{
 		MidiKinds.NoteOn => NoteOn,
 		MidiKinds.NoteOff => NoteOff,
+		MidiKinds.ProgramChange => ProgramChange,
 		_ => ControlChange,
 	};
 
@@ -65,6 +91,12 @@ internal static class RouterEvents
 			[DeviceParameter] = message.Device,
 			[ControllerParameter] = message.Number,
 			[ValueParameter] = message.Value,
+			[ChannelParameter] = message.Channel,
+		},
+		MidiKinds.ProgramChange => new()
+		{
+			[DeviceParameter] = message.Device,
+			[ProgramParameter] = message.Number,
 			[ChannelParameter] = message.Channel,
 		},
 		_ => new()

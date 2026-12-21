@@ -131,8 +131,8 @@ internal sealed class MidiRouter : IMidiOut, IDisposable
 			.Order(StringComparer.OrdinalIgnoreCase),
 	];
 
-	public IDisposable Learn(string? device, Action<LearnedCode> learned) =>
-		_engine.Learn(device, code => ThreadPool.QueueUserWorkItem(_ => learned(code)));
+	public IDisposable Learn(string? device, MidiKinds kinds, Action<LearnedCode> learned) =>
+		_engine.Learn(device, kinds, code => ThreadPool.QueueUserWorkItem(_ => learned(code)));
 
 	// The code the Learn action caught last, offered first when an event block is set up.
 	public LearnedCode? LastLearned

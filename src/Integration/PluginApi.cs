@@ -135,6 +135,7 @@ internal sealed class PluginApi : IDisposable
 			"note-on" => MidiKinds.NoteOn,
 			"note-off" => MidiKinds.NoteOff,
 			"cc" or "control-change" => MidiKinds.ControlChange,
+			"pc" or "program-change" => MidiKinds.ProgramChange,
 			_ => MidiKinds.None,
 		};
 

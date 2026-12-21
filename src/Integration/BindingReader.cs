@@ -18,6 +18,7 @@ internal static class BindingReader
 				RouterEvents.NoteOn => (MidiKinds.NoteOn, RouterEvents.NoteParameter),
 				RouterEvents.NoteOff => (MidiKinds.NoteOff, RouterEvents.NoteParameter),
 				RouterEvents.ControlChange => (MidiKinds.ControlChange, RouterEvents.ControllerParameter),
+				RouterEvents.ProgramChange => (MidiKinds.ProgramChange, RouterEvents.ProgramParameter),
 				_ => (MidiKinds.None, string.Empty),
 			};
 

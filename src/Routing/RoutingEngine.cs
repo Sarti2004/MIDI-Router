@@ -42,9 +42,9 @@ internal sealed class RoutingEngine(ModeController modes, Action<MidiEvent> forw
 	}
 
 	// A null learns from any keyboard.
-	public IDisposable Learn(string? device, Action<LearnedCode> learned)
+	public IDisposable Learn(string? device, MidiKinds kinds, Action<LearnedCode> learned)
 	{
-		var request = new LearnRequest(device, learned);
+		var request = new LearnRequest(device, kinds, learned);
 		Volatile.Write(ref _learn, request);
 		return new LearnCancellation(this, request);
 	}
@@ -69,6 +69,9 @@ internal sealed class RoutingEngine(ModeController modes, Action<MidiEvent> forw
 				return;
 			case ControlChangeEvent controlChange:
 				OnControlChange(input, controlChange);
+				return;
+			case ProgramChangeEvent programChange:
+				OnProgramChange(input, programChange);
 				return;
 			default:
 				forward(midiEvent);
@@ -175,6 +178,13 @@ internal sealed class RoutingEngine(ModeController modes, Action<MidiEvent> forw
 		Send(input, controlChange, route, MidiKinds.ControlChange, channel, controller, value);
 	}
 
+	private void OnProgramChange(InputPort input, ProgramChangeEvent programChange)
+	{
+		var table = _table;
+		var route = Decide(table, input, table.ClaimsProgramChange(input.Name, programChange.ProgramNumber));
+		Send(input, programChange, route, MidiKinds.ProgramChange, programChange.Channel, programChange.ProgramNumber, 0);
+	}
+
 	private bool TryLearn(LearnRequest learn, InputPort input, MidiEvent midiEvent)
 	{
 		if (learn.Device is not null && !string.Equals(learn.Device, input.Name, StringComparison.Ordinal))
@@ -185,11 +195,14 @@ internal sealed class RoutingEngine(ModeController modes, Action<MidiEvent> forw
 		LearnedCode learned;
 		switch (midiEvent)
 		{
-			case NoteOnEvent noteOn when noteOn.Velocity > 0:
+			case NoteOnEvent noteOn when noteOn.Velocity > 0 && learn.Kinds.HasFlag(MidiKinds.NoteOn):
 				learned = new LearnedCode(input.Name, MidiKinds.Note, noteOn.Channel + 1, noteOn.NoteNumber);
 				break;
-			case ControlChangeEvent controlChange when controlChange.ControlValue > 0:
+			case ControlChangeEvent controlChange when controlChange.ControlValue > 0 && learn.Kinds.HasFlag(MidiKinds.ControlChange):
 				learned = new LearnedCode(input.Name, MidiKinds.ControlChange, controlChange.Channel + 1, controlChange.ControlNumber);
+				break;
+			case ProgramChangeEvent programChange when learn.Kinds.HasFlag(MidiKinds.ProgramChange):
+				learned = new LearnedCode(input.Name, MidiKinds.ProgramChange, programChange.Channel + 1, programChange.ProgramNumber);
 				break;
 			default:
 				return false;
@@ -261,7 +274,7 @@ internal sealed class RoutingEngine(ModeController modes, Action<MidiEvent> forw
 		}
 	}
 
-	private sealed record LearnRequest(string? Device, Action<LearnedCode> Learned);
+	private sealed record LearnRequest(string? Device, MidiKinds Kinds, Action<LearnedCode> Learned);
 
 	private sealed class LearnCancellation(RoutingEngine engine, LearnRequest request) : IDisposable
 	{

@@ -60,9 +60,13 @@ internal sealed class PluginIntegration :
 		("midi_router_enabled", "enabled", VariableType.Boolean, router => router.Status.Enabled),
 		("midi_router_status", "status", VariableType.Text, router => router.Status.Text),
 		("midi_router_learned_device", "learned-device", VariableType.Text, router => router.LastLearned?.Device),
-		("midi_router_learned_type", "learned-type", VariableType.Text, router => router.LastLearned is { } code
-			? code.Kind == MidiKinds.ControlChange ? "cc" : "note"
-			: null),
+		("midi_router_learned_type", "learned-type", VariableType.Text, router => router.LastLearned?.Kind switch
+		{
+			null => null,
+			MidiKinds.ControlChange => "cc",
+			MidiKinds.ProgramChange => "program-change",
+			_ => "note",
+		}),
 		("midi_router_learned_number", "learned-number", VariableType.Numeric, router => router.LastLearned?.Number),
 		("midi_router_learned_channel", "learned-channel", VariableType.Numeric, router => router.LastLearned?.Channel),
 	];
@@ -668,7 +672,7 @@ internal sealed class PluginIntegration :
 				learned?.Device),
 			RouterEvents.NoteParameter => LastLearnedFirst(
 				RouterEvents.NoteOptions(),
-				learned is { Kind: not MidiKinds.ControlChange } ? learned.Number.ToString(CultureInfo.InvariantCulture) : null),
+				learned is { Kind: MidiKinds.Note } ? learned.Number.ToString(CultureInfo.InvariantCulture) : null),
 			_ => [],
 		};
 
@@ -1158,6 +1162,7 @@ internal sealed class PluginIntegration :
 						{
 							MidiKinds.NoteOn => "note-on",
 							MidiKinds.NoteOff => "note-off",
+							MidiKinds.ProgramChange => "program-change",
 							_ => "cc",
 						},
 						message.Channel,

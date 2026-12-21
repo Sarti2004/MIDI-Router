@@ -49,6 +49,7 @@ internal sealed class SubscriptionTable
 							masks.NoteOn[number] |= rule.Kinds.HasFlag(MidiKinds.NoteOn);
 							masks.NoteOff[number] |= rule.Kinds.HasFlag(MidiKinds.NoteOff);
 							masks.ControlChange[number] |= rule.Kinds.HasFlag(MidiKinds.ControlChange);
+							masks.ProgramChange[number] |= rule.Kinds.HasFlag(MidiKinds.ProgramChange);
 						}
 					}
 				}
@@ -67,6 +68,7 @@ internal sealed class SubscriptionTable
 				{
 					claim.Note[number] |= masks.NoteOn[number] || masks.NoteOff[number];
 					claim.ControlChange[number] |= masks.ControlChange[number];
+					claim.ProgramChange[number] |= masks.ProgramChange[number];
 				}
 			}
 		}
@@ -88,6 +90,9 @@ internal sealed class SubscriptionTable
 
 	public bool ClaimsControlChange(string device, int controller) =>
 		_claims.TryGetValue(device, out var claim) && claim.ControlChange[controller];
+
+	public bool ClaimsProgramChange(string device, int program) =>
+		_claims.TryGetValue(device, out var claim) && claim.ProgramChange[program];
 
 	public ShortcutAction NoteShortcut(string device, int note) =>
 		_claims.TryGetValue(device, out var claim) ? claim.NoteShortcut[note] : ShortcutAction.None;
@@ -128,6 +133,8 @@ internal sealed class SubscriptionTable
 
 		public bool[] ControlChange { get; } = new bool[Numbers];
 
+		public bool[] ProgramChange { get; } = new bool[Numbers];
+
 		public ShortcutAction[] NoteShortcut { get; } = new ShortcutAction[Numbers];
 
 		public ShortcutAction[] ControlShortcut { get; } = new ShortcutAction[Numbers];
@@ -141,10 +148,13 @@ internal sealed class SubscriptionTable
 
 		public bool[] ControlChange { get; } = new bool[Numbers];
 
+		public bool[] ProgramChange { get; } = new bool[Numbers];
+
 		public bool[] For(MidiKinds kind) => kind switch
 		{
 			MidiKinds.NoteOn => NoteOn,
 			MidiKinds.NoteOff => NoteOff,
+			MidiKinds.ProgramChange => ProgramChange,
 			_ => ControlChange,
 		};
 	}

@@ -28,10 +28,13 @@ internal sealed class LearnCodeAction(MidiRouter router, Func<INotificationServi
 
 	public IActionExecutor CreateExecutor() => new Executor(this);
 
-	// "Note C4 (60)" or "CC 74"
-	internal static string Describe(LearnedCode code) => code.Kind == MidiKinds.ControlChange
-		? string.Create(CultureInfo.InvariantCulture, $"CC {code.Number}")
-		: string.Create(CultureInfo.InvariantCulture, $"Note {RouterEvents.NoteName(code.Number)} ({code.Number})");
+	// "Note C4 (60)", "CC 74" or "Program 5"
+	internal static string Describe(LearnedCode code) => code.Kind switch
+	{
+		MidiKinds.ControlChange => string.Create(CultureInfo.InvariantCulture, $"CC {code.Number}"),
+		MidiKinds.ProgramChange => string.Create(CultureInfo.InvariantCulture, $"Program {code.Number}"),
+		_ => string.Create(CultureInfo.InvariantCulture, $"Note {RouterEvents.NoteName(code.Number)} ({code.Number})"),
+	};
 
 	private sealed class Executor(LearnCodeAction action) : IActionExecutor
 	{
@@ -45,7 +48,7 @@ internal sealed class LearnCodeAction(MidiRouter router, Func<INotificationServi
 			}
 
 			var learned = new TaskCompletionSource<LearnedCode>(TaskCreationOptions.RunContinuationsAsynchronously);
-			using var learn = action.Router.Learn(null, code => learned.TrySetResult(code));
+			using var learn = action.Router.Learn(null, MidiKinds.Note | MidiKinds.ControlChange | MidiKinds.ProgramChange, code => learned.TrySetResult(code));
 
 			var listening = await ShowAsync(
 				new NotificationOptions

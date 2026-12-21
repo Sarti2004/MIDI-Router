@@ -34,6 +34,12 @@
   <data name="Events.ControlChange.Description" xml:space="preserve">
     <value>Fires when a controller (knob, fader, pedal, CC) changes on a keyboard. Only the latest value is delivered.</value>
   </data>
+  <data name="Events.ProgramChange.Name" xml:space="preserve">
+    <value>MIDI program change</value>
+  </data>
+  <data name="Events.ProgramChange.Description" xml:space="preserve">
+    <value>Fires when a keyboard sends a program change in Control mode. Only subscribed programs are handled.</value>
+  </data>
   <data name="Events.Device.Label" xml:space="preserve">
     <value>MIDI device</value>
   </data>
@@ -54,6 +60,12 @@
   </data>
   <data name="Events.Controller.Description" xml:space="preserve">
     <value>The CC number (0-127), e.g. 64 for the sustain pedal.</value>
+  </data>
+  <data name="Events.Program.Label" xml:space="preserve">
+    <value>Program</value>
+  </data>
+  <data name="Events.Program.Description" xml:space="preserve">
+    <value>The program number as sent, from 0 to 127.</value>
   </data>
   <data name="Events.Velocity.Label" xml:space="preserve">
     <value>Velocity</value>
