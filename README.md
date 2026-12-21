@@ -127,7 +127,7 @@ This is particularly useful on Windows, where many MIDI drivers allow only one a
 - Export to VirtualDJ
 - Virtual MIDI Device on/off
 
-## Virtual Device (beta)
+## Virtual Device
 
 The Virtual Device is a customizable mixer of buttons and sliders in Macro Deck that works like a hardware MIDI controller. It creates its own midi ports and your DAW recognizes these ports just like those of a physical MIDI controller. It supports buttons, dials, sliders, and XY pad.
 
