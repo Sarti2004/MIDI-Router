@@ -4,7 +4,7 @@ using MacroDeck.Sdk.Actions;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class SendNoteAction(MidiTargets targets) : IActionDefinition
+internal sealed class SendNoteAction(MidiTargets targets) : IDynamicOptionsActionDefinition
 {
 	private const string ChannelParameter = "channel";
 	private const string NoteParameter = "note";
@@ -81,9 +81,12 @@ internal sealed class SendNoteAction(MidiTargets targets) : IActionDefinition
 			.OnlyWhen(TypeParameter, TypeTap),
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public IActionExecutor CreateExecutor() => new Executor(this);
+
+	public Task<DynamicOptionsResult> GetDynamicOptionsAsync(DynamicOptionsContext context, CancellationToken cancellationToken) =>
+		Targets.GetOptionsAsync(context, cancellationToken);
 
 	private sealed class Executor(SendNoteAction action) : IActionExecutor
 	{
@@ -93,9 +96,10 @@ internal sealed class SendNoteAction(MidiTargets targets) : IActionDefinition
 			var note = ActionParameters.ReadNumber(context.Parameters, NoteParameter, 0, 127, DefaultNote);
 			var velocity = ActionParameters.ReadNumber(context.Parameters, VelocityParameter, 1, 127, DefaultVelocity);
 			var type = context.Parameters.TryGetValue(TypeParameter, out var value) ? value?.ToString() : null;
-			if (await action.Targets.ResolveAsync(context.Parameters).ConfigureAwait(false) is not { } output)
+			using var target = action.Targets.Resolve(context.Parameters);
+			if (target.Output is not { } output)
 			{
-				return MidiTargets.DeviceOff();
+				return target.Failure ?? MidiTargets.DeviceOff();
 			}
 
 			switch (type)

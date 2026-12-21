@@ -24,7 +24,7 @@ internal sealed class LearnCodeAction(MidiRouter router, Func<INotificationServi
 
 	public IReadOnlyList<ActionParameter> Parameters { get; } = [];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public IActionExecutor CreateExecutor() => new Executor(this);
 

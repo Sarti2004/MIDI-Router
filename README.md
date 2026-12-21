@@ -22,7 +22,7 @@ Virtual Midi Device ◄──► virtual ports(IN, OUT) ◄──► App(DAW, et
 
 ### 1. Create a MIDI output port (only on Windows without Windows MIDI Services)
 
-On macOS, MIDI Router creates its own virtual MIDI port automatically.
+On macOS and Linux, MIDI Router creates its own virtual MIDI port automatically.
 
 On Windows with Windows MIDI Services, MIDI Router does the same: it creates a basic loopback port
 while it runs and removes it when it stops.
@@ -117,6 +117,8 @@ This is particularly useful on Windows, where many MIDI drivers allow only one a
 ### Basic Actions
 - Send MIDI note
 - Send MIDI CC
+- Send MIDI Program Change
+- Send MIDI SysEx
 - MIDI panic
 - Learn MIDI code
 - Export to Cubase
@@ -127,7 +129,8 @@ This is particularly useful on Windows, where many MIDI drivers allow only one a
 
 ## Virtual Device (beta)
 
-The Virtual Device is a customizable mixer of buttons and sliders in Macro Deck that works like a hardware MIDI controller. It creates its own midi ports and your DAW recognizes these ports just like those of a physical MIDI controller. It supports buttons, dials, sliders, and XY pad
+The Virtual Device is a customizable mixer of buttons and sliders in Macro Deck that works like a hardware MIDI controller. It creates its own midi ports and your DAW recognizes these ports just like those of a physical MIDI controller. It supports buttons, dials, sliders, and XY pad.
+
 You can also export your Virtual Device as a MIDI controller mapping for the following applications:
 - Cubase / Nuendo (MIDI Remote)
 - Ableton Live
@@ -156,6 +159,8 @@ See [API documentation](API.md).
 - **MIDI Router must be running to forward MIDI.** If your music app receives MIDI from the router instead of the hardware keyboard, the keyboard will be silent when Macro Deck or MIDI Router is not running. Re-enable the hardware keyboard in your music application when using it without the router.
 
 - **Older Windows requires a loopback MIDI port.** MIDI Router creates its own port only through Windows MIDI Services. Without it, create one using [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
+
+- **Linux needs the ALSA sequencer.** MIDI Router talks to `libasound.so.2` (alsa-lib) and `/dev/snd/seq`, which esktop distributions have by default; PipeWire and JACK apps see its ports through their ALSA MIDI bridge. Ports are listed by their ALSA port names (`aconnect -l`).
 
 - **Some Windows MIDI devices are single-client.** When MIDI Router has a keyboard open, another application may be unable to access it directly, and vice versa. MIDI Router reports this as *in use by another app* and automatically retries the connection.
 

@@ -41,7 +41,9 @@ internal sealed class DevicePort(ILogger logger, Func<ShortMessage, bool>? drop 
 	private static readonly TimeSpan PortPoll = TimeSpan.FromMilliseconds(250);
 
 	private static readonly Lazy<bool> CanOpenLazy = new(() =>
-		OperatingSystem.IsMacOS() || (OperatingSystem.IsWindows() && WindowsLoopback.IsAvailable()));
+		OperatingSystem.IsMacOS()
+		|| (OperatingSystem.IsWindows() && WindowsLoopback.IsAvailable())
+		|| (OperatingSystem.IsLinux() && AlsaSeq.IsAvailable));
 
 	private readonly ILogger _logger = logger.ForContext<DevicePort>();
 	private readonly SemaphoreSlim _switching = new(1, 1);
@@ -97,7 +99,11 @@ internal sealed class DevicePort(ILogger logger, Func<ShortMessage, bool>? drop 
 			{
 				if (OperatingSystem.IsMacOS())
 				{
-					ports = MacPorts.Open(name, OnShortReceived, OnSysExReceived);
+					ports = new RawPorts(CoreMidiPorts.Create(name, OnShortReceived, OnSysExReceived));
+				}
+				else if (OperatingSystem.IsLinux())
+				{
+					ports = new RawPorts(AlsaPorts.Create(name, OnShortReceived, OnSysExReceived));
 				}
 				else if (OperatingSystem.IsWindows())
 				{
@@ -321,12 +327,8 @@ internal sealed class DevicePort(ILogger logger, Func<ShortMessage, bool>? drop 
 		void SendSysEx(byte[] body);
 	}
 
-	[SupportedOSPlatform("macos")]
-	private sealed class MacPorts(CoreMidiPorts ports) : IPortPair
+	private sealed class RawPorts(IRawPorts ports) : IPortPair
 	{
-		public static MacPorts Open(string name, Action<ShortMessage> received, Action<byte[]> sysExReceived) =>
-			new(CoreMidiPorts.Create(name, received, sysExReceived));
-
 		public void SendShort(ShortMessage message)
 		{
 			// Program change and channel pressure have one data byte.

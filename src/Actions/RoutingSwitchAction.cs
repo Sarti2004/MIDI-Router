@@ -48,7 +48,7 @@ internal sealed class RoutingSwitchAction(MidiRouter router, Func<bool, Task> sa
 			defaultValue: SwitchToggle),
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public TimeSpan StatePollInterval => TimeSpan.FromSeconds(2);
 

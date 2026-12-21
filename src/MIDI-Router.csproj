@@ -17,6 +17,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="LinuxMidiCheck" />
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- Build-time only: compile-time diagnostics for plugin authors, the [MacroDeckSdkUsage]
              attribute the host reads to report real deprecation usage, and the source generator that
              turns Localization/*.resx into the typed Strings class. Never shipped in the output. -->

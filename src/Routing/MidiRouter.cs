@@ -98,6 +98,11 @@ internal sealed class MidiRouter : IMidiOut, IDisposable
 
 	public static IReadOnlyList<string> GetOutputNames()
 	{
+		if (OperatingSystem.IsLinux())
+		{
+			return AlsaSeq.Shared is { } seq ? [.. seq.ListPorts(readable: false).Select(port => port.Name)] : [];
+		}
+
 		try
 		{
 			var devices = OutputDevice.GetAll();
@@ -181,6 +186,10 @@ internal sealed class MidiRouter : IMidiOut, IDisposable
 
 	public void SendProgramChange(int channel, int program) =>
 		_output.Send(new ProgramChangeEvent((SevenBitNumber)program) { Channel = (FourBitNumber)(channel - 1) });
+
+	// DryWetMidi's SysEx data leaves out F0 and ends with F7.
+	public void SendSysEx(ReadOnlySpan<byte> body) =>
+		_output.Send(new NormalSysExEvent([.. body, 0xF7]));
 
 	public void SendPanic()
 	{
@@ -276,7 +285,11 @@ internal sealed class MidiRouter : IMidiOut, IDisposable
 			_disposed = true;
 			Modes.Changed -= OnModeChanged;
 			_pollTimer.Dispose();
-			if (_watching)
+			if (_watching && OperatingSystem.IsLinux())
+			{
+				AlsaSeq.PortsChanged -= PollSoon;
+			}
+			else if (_watching)
 			{
 				DevicesWatcher.Instance.DeviceAdded -= OnDeviceAdded;
 				DevicesWatcher.Instance.DeviceRemoved -= OnDeviceRemoved;
@@ -299,15 +312,23 @@ internal sealed class MidiRouter : IMidiOut, IDisposable
 			}
 
 			_started = true;
-			try
+			if (OperatingSystem.IsLinux())
 			{
-				DevicesWatcher.Instance.DeviceAdded += OnDeviceAdded;
-				DevicesWatcher.Instance.DeviceRemoved += OnDeviceRemoved;
+				AlsaSeq.PortsChanged += PollSoon;
 				_watching = true;
 			}
-			catch (Exception ex) when (ex is NotSupportedException or MidiDeviceException or TypeInitializationException or DllNotFoundException)
+			else
 			{
-				_logger.Debug(ex, "MIDI device watching is not available; relying on polling.");
+				try
+				{
+					DevicesWatcher.Instance.DeviceAdded += OnDeviceAdded;
+					DevicesWatcher.Instance.DeviceRemoved += OnDeviceRemoved;
+					_watching = true;
+				}
+				catch (Exception ex) when (ex is NotSupportedException or MidiDeviceException or TypeInitializationException or DllNotFoundException)
+				{
+					_logger.Debug(ex, "MIDI device watching is not available; relying on polling.");
+				}
 			}
 
 			_pollTimer.Change(PollInterval, PollInterval);

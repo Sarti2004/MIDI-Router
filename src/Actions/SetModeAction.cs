@@ -51,7 +51,7 @@ internal sealed class SetModeAction(MidiRouter router) :
 		},
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public TimeSpan StatePollInterval => TimeSpan.FromMilliseconds(500);
 

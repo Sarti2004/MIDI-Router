@@ -79,6 +79,7 @@ internal sealed class PluginIntegration :
 	private readonly DeviceStore _device;
 	private readonly DevicePort _port;
 	private readonly DevicePort _mcuPort;
+	private readonly OutputPool _outputs = new();
 	private readonly McuSurface _mcu;
 	private readonly DawVariables _daw;
 	private readonly DeviceActions _deviceActions;
@@ -96,6 +97,7 @@ internal sealed class PluginIntegration :
 	private volatile IIntegrationContext? _context;
 	private CancellationTokenSource? _lifetime;
 	private bool _refreshScheduled;
+	private int _disposed;
 	private volatile IReadOnlyList<VariableDefinition> _variables = RouterVariables;
 	private volatile IReadOnlyList<IActionDefinition> _actions;
 	private CancellationTokenSource? _rename;
@@ -114,7 +116,7 @@ internal sealed class PluginIntegration :
 		_mcuPort = new DevicePort(logger, McuSurface.Drops, "MCU");
 		_mcu = new McuSurface(_mcuPort);
 		_daw = new DawVariables(_port, RefreshVariablesAsync, logger);
-		var targets = new MidiTargets(router, _port, OfferPowerOn);
+		var targets = new MidiTargets(router, _port, _outputs, () => [_device.Device.Name, McuSurface.PortName], OfferPowerOn);
 
 		_powerAction = new DevicePowerAction(_port, SetPowerAsync);
 		_staticActions =
@@ -124,6 +126,7 @@ internal sealed class PluginIntegration :
 			new SendControlChangeAction(targets),
 			new SendNoteAction(targets),
 			new SendProgramChangeAction(targets),
+			new SendSysExAction(targets),
 			new PanicAction(router),
 			new LearnCodeAction(router, () => _context?.NotificationService),
 			new ExportDeviceAction(_device, () => _context?.NotificationService, () => SetPowerAsync(true), DeckExportTarget.Cubase),
@@ -255,6 +258,12 @@ internal sealed class PluginIntegration :
 
 	public void Dispose()
 	{
+		// The host can dispose it twice when it stops before serving; the second pass would cancel disposed tokens.
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
 		_router.Modes.Changed -= OnStateChanged;
 		_router.StatusChanged -= OnStatusChanged;
 		_router.Learned -= OnStateChanged;
@@ -270,6 +279,7 @@ internal sealed class PluginIntegration :
 		_port.Dispose();
 		_mcu.Dispose();
 		_mcuPort.Dispose();
+		_outputs.Dispose();
 		_pluginApi.Dispose();
 		_lifetime?.Dispose();
 	}

@@ -36,7 +36,7 @@ internal sealed class PanicAction(MidiRouter router) : IActionDefinition
 			defaultValue: AllChannels),
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public IActionExecutor CreateExecutor() => new Executor(this);
 

@@ -48,7 +48,7 @@ internal sealed class DevicePowerAction(DevicePort port, Func<bool, Task> setPow
 			defaultValue: SwitchToggle),
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public TimeSpan StatePollInterval => TimeSpan.FromSeconds(2);
 

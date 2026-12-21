@@ -4,7 +4,7 @@ using MacroDeck.Sdk.Actions;
 
 namespace MIDIRouter.Actions;
 
-internal sealed class SendControlChangeAction(MidiTargets targets) : IActionDefinition
+internal sealed class SendControlChangeAction(MidiTargets targets) : IDynamicOptionsActionDefinition
 {
 	private const string ChannelParameter = "channel";
 	private const string ControllerParameter = "controller";
@@ -48,24 +48,28 @@ internal sealed class SendControlChangeAction(MidiTargets targets) : IActionDefi
 			defaultValue: 127),
 	];
 
-	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs;
+	public MacroDeckPlatform Platforms => MacroDeckPlatform.Windows | MacroDeckPlatform.MacOs | MacroDeckPlatform.Linux;
 
 	public IActionExecutor CreateExecutor() => new Executor(this);
 
+	public Task<DynamicOptionsResult> GetDynamicOptionsAsync(DynamicOptionsContext context, CancellationToken cancellationToken) =>
+		Targets.GetOptionsAsync(context, cancellationToken);
+
 	private sealed class Executor(SendControlChangeAction action) : IActionExecutor
 	{
-		public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
+		public Task<ActionResult> ExecuteAsync(ActionExecutionContext context)
 		{
-			if (await action.Targets.ResolveAsync(context.Parameters).ConfigureAwait(false) is not { } output)
+			using var target = action.Targets.Resolve(context.Parameters);
+			if (target.Output is not { } output)
 			{
-				return MidiTargets.DeviceOff();
+				return Task.FromResult(target.Failure ?? MidiTargets.DeviceOff());
 			}
 
 			output.SendControlChange(
 				ActionParameters.ReadNumber(context.Parameters, ChannelParameter, 1, 16, 1),
 				ActionParameters.ReadNumber(context.Parameters, ControllerParameter, 0, 127, 7),
 				ActionParameters.ReadNumber(context.Parameters, ValueParameter, 0, 127, 127));
-			return ActionResult.Success();
+			return Task.FromResult(ActionResult.Success());
 		}
 	}
 }

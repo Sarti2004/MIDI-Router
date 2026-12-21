@@ -146,7 +146,7 @@
     <value>Send MIDI note</value>
   </data>
   <data name="Actions.SendNote.Description" xml:space="preserve">
-    <value>Sends a note to the router's output port or to the virtual device's port.</value>
+    <value>Sends a note to the router's output port or the virtual device's port.</value>
   </data>
   <data name="Actions.SendNote.Channel" xml:space="preserve">
     <value>Channel</value>
@@ -188,7 +188,7 @@
     <value>Send MIDI Program Change</value>
   </data>
   <data name="Actions.SendProgram.Description" xml:space="preserve">
-    <value>Sends a Program Change to the router's output port, or to the virtual device's port when chosen.</value>
+    <value>Sends a Program Change to the router's output port, the virtual device's port or a MIDI device.</value>
   </data>
   <data name="Actions.SendProgram.Channel" xml:space="preserve">
     <value>Channel</value>
@@ -198,6 +198,33 @@
   </data>
   <data name="Actions.SendProgram.Program.Description" xml:space="preserve">
     <value>Sent as is, from 0 to 127.</value>
+  </data>
+  <data name="Actions.SendSysEx.Name" xml:space="preserve">
+    <value>Send MIDI SysEx</value>
+  </data>
+  <data name="Actions.SendSysEx.Description" xml:space="preserve">
+    <value>Sends SysEx to the router's output port, the virtual device's port or a MIDI device.</value>
+  </data>
+  <data name="Actions.SendSysEx.Message.Label" xml:space="preserve">
+    <value>SysEx message</value>
+  </data>
+  <data name="Actions.SendSysEx.Message.Description" xml:space="preserve">
+    <value>Hex bytes, as printed in the device's manual.</value>
+  </data>
+  <data name="Actions.SendSysEx.Message.Placeholder" xml:space="preserve">
+    <value>F0 7E 7F 06 01 F7</value>
+  </data>
+  <data name="Actions.SendSysEx.Errors.NotHex" xml:space="preserve">
+    <value>"{token}" is not a hex byte.</value>
+  </data>
+  <data name="Actions.SendSysEx.Errors.Empty" xml:space="preserve">
+    <value>The SysEx message has no data bytes.</value>
+  </data>
+  <data name="Actions.SendSysEx.Errors.NotData" xml:space="preserve">
+    <value>Byte {value} at position {position} is not a data byte (00–7F). </value>
+  </data>
+  <data name="Actions.SendSysEx.Errors.TooLong" xml:space="preserve">
+    <value>The message is {length} bytes; this port takes at most {limit}.</value>
   </data>
   <data name="Actions.Panic.Name" xml:space="preserve">
     <value>MIDI panic (all notes off)</value>
@@ -782,13 +809,22 @@
     <value>Port</value>
   </data>
   <data name="Actions.Port.Description" xml:space="preserve">
-    <value>Where the message goes. The virtual device's port goes straight to the DAW, which can answer on the DAW variables; it switches on if it's off.</value>
+    <value>Where the message goes: the router's output, the virtual device's port, or a connected MIDI device.</value>
   </data>
   <data name="Actions.Port.Router" xml:space="preserve">
     <value>Router output</value>
   </data>
   <data name="Actions.Port.Device" xml:space="preserve">
     <value>Virtual device</value>
+  </data>
+  <data name="Actions.Port.NotConnected" xml:space="preserve">
+    <value>{device} (not connected)</value>
+  </data>
+  <data name="Actions.Port.Missing" xml:space="preserve">
+    <value>MIDI device "{device}" is not connected, so nothing was sent.</value>
+  </data>
+  <data name="Actions.Port.Failed" xml:space="preserve">
+    <value>MIDI device "{device}" could not be opened: {error}</value>
   </data>
   <data name="Daw.Folders.Cc" xml:space="preserve">
     <value>Control Change (CC)</value>

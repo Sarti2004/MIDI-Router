@@ -7,13 +7,18 @@ namespace MIDIRouter.Routing;
 /// <summary>A channel message as it came in: status byte with the channel, and its data bytes (the second is 0 for program change).</summary>
 internal readonly record struct ShortMessage(byte Status, byte Data1, byte Data2);
 
+internal interface IRawPorts : IDisposable
+{
+	void Send(ReadOnlySpan<byte> message);
+}
+
 /// <summary>
 /// A MIDI source and destination under one name, as a hardware device shows up: apps read what <see cref="Send"/> puts
 /// out, and what they send to the destination arrives at the callback. DryWetMidi's virtual device is a loopback cable
 /// instead, which would hand an app's own feedback straight back to it.
 /// </summary>
 [SupportedOSPlatform("macos")]
-internal sealed unsafe partial class CoreMidiPorts : IDisposable
+internal sealed unsafe partial class CoreMidiPorts : IRawPorts
 {
 	private const string CoreMidi = "/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI";
 	private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
@@ -23,29 +28,16 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 	private static long _nextId;
 
 	private readonly nint _id;
-	private readonly Action<ShortMessage> _received;
-	private readonly Action<byte[]>? _sysExReceived;
-	private readonly Lock _parse = new();
+	private readonly MidiStreamParser _parser;
 	private uint _client;
 	private uint _source;
 	private uint _destination;
 	private int _disposed;
 
-	// Running status: the last channel status byte, and the first data byte while waiting for the second.
-	private byte _status;
-	private byte _first;
-	private bool _hasFirst;
-	private bool _inSysEx;
-
-	// The SysEx being read, between F0 and F7; one too long to be the device's is dropped.
-	private const int SysExMaxLength = 1024;
-	private readonly List<byte> _sysEx = [];
-
 	private CoreMidiPorts(Action<ShortMessage> received, Action<byte[]>? sysExReceived)
 	{
 		_id = (nint)Interlocked.Increment(ref _nextId);
-		_received = received;
-		_sysExReceived = sysExReceived;
+		_parser = new MidiStreamParser(received, sysExReceived);
 	}
 
 	/// <exception cref="InvalidOperationException">CoreMIDI refused to create a port.</exception>
@@ -87,7 +79,7 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 	/// <summary>Puts one message out of the source; dropped once disposed.</summary>
 	public void Send(ReadOnlySpan<byte> message)
 	{
-		if (Volatile.Read(ref _disposed) != 0 || message.Length is 0 or > SysExMaxLength)
+		if (Volatile.Read(ref _disposed) != 0 || message.Length is 0 or > MidiStreamParser.SysExMaxLength)
 		{
 			return;
 		}
@@ -145,85 +137,18 @@ internal sealed unsafe partial class CoreMidiPorts : IDisposable
 	{
 		var count = *(uint*)list;
 		var packet = list + 4;
-		lock (_parse)
+		for (var i = 0; i < count; i++)
 		{
-			for (var i = 0; i < count; i++)
+			var length = *(ushort*)(packet + 8);
+			var data = packet + 10;
+			_parser.Take(new ReadOnlySpan<byte>(data, length));
+
+			// MIDIPacketNext: packets are 4-byte aligned on ARM.
+			packet = data + length;
+			if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
 			{
-				var length = *(ushort*)(packet + 8);
-				var data = packet + 10;
-				for (var b = 0; b < length; b++)
-				{
-					Take(data[b]);
-				}
-
-				// MIDIPacketNext: packets are 4-byte aligned on ARM.
-				packet = data + length;
-				if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
-				{
-					packet = (byte*)(((nuint)packet + 3) & ~(nuint)3);
-				}
+				packet = (byte*)(((nuint)packet + 3) & ~(nuint)3);
 			}
-		}
-	}
-
-	private void Take(byte value)
-	{
-		switch (value)
-		{
-			// Real-time bytes may come between any two others.
-			case >= 0xF8:
-				return;
-
-			// F7 ends a SysEx; system common messages are not for the device.
-			case >= 0xF0:
-				if (value == 0xF7 && _inSysEx && _sysEx.Count <= SysExMaxLength)
-				{
-					_sysExReceived?.Invoke([.. _sysEx]);
-				}
-
-				_inSysEx = value == 0xF0;
-				_sysEx.Clear();
-				_status = 0;
-				_hasFirst = false;
-				return;
-
-			case >= 0x80:
-				_inSysEx = false;
-				_sysEx.Clear();
-				_status = value;
-				_hasFirst = false;
-				return;
-		}
-
-		if (_inSysEx)
-		{
-			if (_sysEx.Count <= SysExMaxLength)
-			{
-				_sysEx.Add(value);
-			}
-
-			return;
-		}
-
-		if (_status == 0)
-		{
-			return;
-		}
-
-		// Program change and channel pressure have one data byte.
-		if ((_status & 0xF0) is 0xC0 or 0xD0)
-		{
-			_received(new ShortMessage(_status, value, 0));
-		}
-		else if (!_hasFirst)
-		{
-			_first = value;
-			_hasFirst = true;
-		}
-		else
-		{
-			_hasFirst = false;
-			_received(new ShortMessage(_status, _first, value));
 		}
 	}
 

@@ -13,7 +13,7 @@ internal sealed unsafe partial class WindowsLoopback : IDisposable
 {
 	private const string Description = "Created by MIDI Router";
 
-	private const string RouterSidePrefix = "Router: ";
+	internal const string RouterSidePrefix = "Router: ";
 
 	// WinMM port names (MIDIOUTCAPS.szPname) hold 31 characters.
 	private const int WinMmNameLength = 31;
