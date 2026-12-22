@@ -137,6 +137,17 @@ You can also export your Virtual Device as a MIDI controller mapping for the fol
 - Audio Modeling Camelot
 - VirtualDJ
 
+### DAW feedback variables
+
+Use these variables to show the values your DAW sends back to the Virtual Device's port, e.g. for button lights or to keep sliders in sync:
+
+| Variable | Value |
+|---|---|
+| `midi_router_daw_note_<channel>_<note>` | Last velocity the DAW sent for this note |
+| `midi_router_daw_cc_<channel>_<cc>` | Last value of this CC |
+| `midi_router_daw_program_<channel>` | Last program number |
+
+Channels are 1–16, note and CC numbers 0–127. For example, `midi_router_daw_cc_1_7` is CC 7 on channel 1.
 
 [More details and configuration](https://github.com/Sarti2004/MIDI-Router/blob/main/virtual_midi_device.md)
 
